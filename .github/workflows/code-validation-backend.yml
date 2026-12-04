@@ -12,6 +12,20 @@ jobs:
   backend-validation:
     runs-on: ubuntu-latest
 
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: beer
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d beer"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -22,7 +36,12 @@ jobs:
           go-version: "1.23"
           cache-dependency-path: backend/go.sum
 
+      - name: Load database schema
+        run: psql "postgres://postgres:test@localhost:5432/beer" -v ON_ERROR_STOP=1 -f db/init/01-schema.sql
+
       - name: Run backend tests
+        env:
+          TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/beer?sslmode=disable
         run: cd backend && go test -v ./...
 
       - name: Run Go vet

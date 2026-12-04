@@ -1,0 +1,29 @@
+name: Scraper Code Validation
+
+on:
+  pull_request:
+    branches:
+      - "**"
+    paths:
+      - "scraper/**"
+      - ".github/workflows/code-validation-scraper.yml"
+
+jobs:
+  scraper-validation:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+          cache-dependency-path: scraper/go.mod
+
+      - name: Run scraper tests
+        run: cd scraper && go test -v ./...
+
+      - name: Run Go vet
+        run: cd scraper && go vet ./...

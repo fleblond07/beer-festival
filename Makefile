@@ -1,4 +1,4 @@
-.PHONY: help backend frontend dev install build test test-backend test-frontend clean
+.PHONY: help backend frontend dev install build test test-backend test-scraper test-frontend scraper clean
 
 .DEFAULT_GOAL := help
 
@@ -33,11 +33,18 @@ build: ## Build the frontend for production
 	cd frontend && npm run build
 	@echo "$(GREEN)Frontend built successfully!$(RESET)"
 
-test: test-backend test-frontend ## Run all tests
+test: test-backend test-scraper test-frontend ## Run all tests
 
 test-backend: ## Run backend tests
 	@echo "$(BLUE)Running backend tests...$(RESET)"
 	cd backend && go test -v
+
+test-scraper: ## Run scraper tests
+	@echo "$(BLUE)Running scraper tests...$(RESET)"
+	cd scraper && go test -v
+
+scraper: ## Dry run of the festival scraper (prints proposals, writes nothing)
+	cd scraper && go run .
 
 test-frontend: ## Run frontend unit tests
 	@echo "$(BLUE)Running frontend unit tests...$(RESET)"
