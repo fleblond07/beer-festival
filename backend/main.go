@@ -29,6 +29,11 @@ func main() {
 	mux.HandleFunc(BreweriesPath, makeBreweriesHandler(db, config.AllowedOrigins))
 	mux.HandleFunc(LoginPath, makeLoginHandler(db, config.AllowedOrigins))
 	mux.HandleFunc(VerifyPath, makeVerifyHandler(db, config.AllowedOrigins))
+	mux.HandleFunc(SuggestionsPath, makeSuggestionsHandler(db, config.AllowedOrigins, config.ScraperToken))
+	mux.HandleFunc(SuggestionPathPrefix, makeReviewSuggestionHandler(db, config.AllowedOrigins))
+	if len(config.ScraperToken) < MinScraperTokenLength {
+		log.Println("SCRAPER_TOKEN is unset or shorter than 32 characters; scraper submissions are disabled")
+	}
 
 	handler := chainMiddleware(mux, requestIDMiddleware, metricsMiddleware, gzipMiddleware)
 
