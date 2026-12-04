@@ -5,7 +5,7 @@ WORKDIR /app
 COPY go.mod ./
 COPY *.go ./
 
-RUN CGO_ENABLED=0 GOOS=linux go build -o beer-scraper .
+RUN CGO_ENABLED=0 GOOS=linux go build -tags timetzdata -o beer-scraper .
 
 FROM node:24-slim
 
@@ -14,7 +14,9 @@ ARG CLAUDE_CODE_VERSION=2.1.337
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
-    && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+    && npm install -g --ignore-scripts "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+    && cd "$(npm root -g)/@anthropic-ai/claude-code" \
+    && node install.cjs \
     && npm cache clean --force
 
 COPY --from=build /app/beer-scraper /usr/local/bin/beer-scraper

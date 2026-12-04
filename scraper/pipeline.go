@@ -107,94 +107,139 @@ func better(current, next Proposal) bool {
 	return next.Confidence > current.Confidence
 }
 
-func (p *Pipeline) classify(ctx context.Context, report *Report, candidates []Candidate, existing []Existing, unchecked map[int64]bool) {
-	known := map[int64]Proposal{}
-	fresh := map[string]Proposal{}
-	rejected := map[string]bool{}
-	for _, raw := range candidates {
-		c := clean(raw)
-		problems := validate(c, p.Limits)
-		var place *Place
-		if len(problems) == 0 {
-			var err error
-			place, err = p.Geocoder.Lookup(ctx, c.City)
-			if errors.Is(err, errCityNotFound) {
-				problems = append(problems, "city not found in France")
-			} else if err != nil {
-				problems = append(problems, err.Error())
-			}
-		}
-		if len(problems) > 0 {
-			key := normalize(c.Name) + "|" + normalize(c.City) + "|" + c.StartDate
-			if !rejected[key] {
-				rejected[key] = true
-				report.Rejected = append(report.Rejected, Rejection{c.Name, c.City, c.StartDate, c.SourceURL, problems})
-			}
-			continue
-		}
-		proposal := Proposal{
-			Name:        c.Name,
-			Description: c.Description,
-			StartDate:   c.StartDate,
-			EndDate:     c.EndDate,
-			City:        place.City,
-			Region:      place.Region,
-			Latitude:    place.Latitude,
-			Longitude:   place.Longitude,
-			Image:       c.Image,
-			Website:     c.Website,
-			SourceURL:   c.SourceURL,
-			Confidence:  c.Confidence,
-		}
-		if e := findExisting(c, existing); e != nil {
-			id := e.ID
-			proposal.ExistingID = &id
-			proposal.PreviousName = e.Name
-			proposal.PreviousStartDate = e.StartDate.Format(dateLayout)
-			proposal.PreviousEndDate = e.EndDate.Format(dateLayout)
-			if current, ok := known[id]; !ok || better(current, proposal) {
-				known[id] = proposal
-			}
-			continue
-		}
-		key := normalize(c.Name) + "|" + normalize(place.City) + "|" + c.StartDate
-		if current, ok := fresh[key]; !ok || proposal.Confidence > current.Confidence {
-			fresh[key] = proposal
-		}
+type classifier struct {
+	known    map[int64]Proposal
+	fresh    map[string]Proposal
+	rejected map[string]bool
+	report   *Report
+}
+
+func dedupeKey(name, city, start string) string {
+	return normalize(name) + "|" + normalize(city) + "|" + start
+}
+
+func (p *Pipeline) problems(ctx context.Context, c Candidate) ([]string, *Place) {
+	problems := validate(c, p.Limits)
+	if len(problems) > 0 {
+		return problems, nil
 	}
-	for _, proposal := range known {
+	place, err := p.Geocoder.Lookup(ctx, c.City)
+	switch {
+	case errors.Is(err, errCityNotFound):
+		return []string{"city not found in France"}, nil
+	case err != nil:
+		return []string{err.Error()}, nil
+	}
+	return nil, place
+}
+
+func newProposal(c Candidate, place *Place) Proposal {
+	return Proposal{
+		Name:        c.Name,
+		Description: c.Description,
+		StartDate:   c.StartDate,
+		EndDate:     c.EndDate,
+		City:        place.City,
+		Region:      place.Region,
+		Latitude:    place.Latitude,
+		Longitude:   place.Longitude,
+		Image:       c.Image,
+		Website:     c.Website,
+		SourceURL:   c.SourceURL,
+		Confidence:  c.Confidence,
+	}
+}
+
+func (k *classifier) reject(c Candidate, problems []string) {
+	key := dedupeKey(c.Name, c.City, c.StartDate)
+	if k.rejected[key] {
+		return
+	}
+	k.rejected[key] = true
+	k.report.Rejected = append(k.report.Rejected, Rejection{c.Name, c.City, c.StartDate, c.SourceURL, problems})
+}
+
+func (k *classifier) addKnown(proposal Proposal, e *Existing) {
+	id := e.ID
+	proposal.ExistingID = &id
+	proposal.PreviousName = e.Name
+	proposal.PreviousStartDate = e.StartDate.Format(dateLayout)
+	proposal.PreviousEndDate = e.EndDate.Format(dateLayout)
+	if current, ok := k.known[id]; !ok || better(current, proposal) {
+		k.known[id] = proposal
+	}
+}
+
+func (k *classifier) addFresh(proposal Proposal) {
+	key := dedupeKey(proposal.Name, proposal.City, proposal.StartDate)
+	if current, ok := k.fresh[key]; !ok || proposal.Confidence > current.Confidence {
+		k.fresh[key] = proposal
+	}
+}
+
+func (k *classifier) collect() {
+	for _, proposal := range k.known {
 		if proposal.StartDate == proposal.PreviousStartDate && proposal.EndDate == proposal.PreviousEndDate {
-			report.Unchanged = append(report.Unchanged, proposal)
+			k.report.Unchanged = append(k.report.Unchanged, proposal)
 		} else {
-			report.Updates = append(report.Updates, proposal)
+			k.report.Updates = append(k.report.Updates, proposal)
 		}
 	}
-	for _, proposal := range fresh {
-		report.New = append(report.New, proposal)
+	for _, proposal := range k.fresh {
+		k.report.New = append(k.report.New, proposal)
 	}
+}
+
+func (k *classifier) collectStale(existing []Existing, today time.Time, unchecked map[int64]bool) {
 	for _, e := range existing {
-		if _, ok := known[e.ID]; ok || !e.EndDate.Before(p.Limits.Today) {
+		if _, ok := k.known[e.ID]; ok || !e.EndDate.Before(today) {
 			continue
 		}
 		stale := Stale{e.ID, e.Name, e.EndDate.Format(dateLayout)}
 		if unchecked[e.ID] {
-			report.Unchecked = append(report.Unchecked, stale)
+			k.report.Unchecked = append(k.report.Unchecked, stale)
 		} else {
-			report.StillStale = append(report.StillStale, stale)
+			k.report.StillStale = append(k.report.StillStale, stale)
 		}
 	}
+}
+
+func proposalBefore(a, b Proposal) bool {
+	if a.StartDate != b.StartDate {
+		return a.StartDate < b.StartDate
+	}
+	if a.Name != b.Name {
+		return a.Name < b.Name
+	}
+	return a.City < b.City
+}
+
+func sortReport(report *Report) {
 	for _, list := range [][]Proposal{report.New, report.Updates, report.Unchanged} {
-		sort.Slice(list, func(i, j int) bool {
-			if list[i].StartDate != list[j].StartDate {
-				return list[i].StartDate < list[j].StartDate
-			}
-			if list[i].Name != list[j].Name {
-				return list[i].Name < list[j].Name
-			}
-			return list[i].City < list[j].City
-		})
+		sort.Slice(list, func(i, j int) bool { return proposalBefore(list[i], list[j]) })
 	}
 	for _, list := range [][]Stale{report.StillStale, report.Unchecked} {
 		sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 	}
+}
+
+func (p *Pipeline) classify(ctx context.Context, report *Report, candidates []Candidate, existing []Existing, unchecked map[int64]bool) {
+	k := &classifier{known: map[int64]Proposal{}, fresh: map[string]Proposal{}, rejected: map[string]bool{}, report: report}
+	for _, raw := range candidates {
+		c := clean(raw)
+		problems, place := p.problems(ctx, c)
+		if len(problems) > 0 {
+			k.reject(c, problems)
+			continue
+		}
+		proposal := newProposal(c, place)
+		if e := findExisting(c, existing); e != nil {
+			k.addKnown(proposal, e)
+		} else {
+			k.addFresh(proposal)
+		}
+	}
+	k.collect()
+	k.collectStale(existing, p.Limits.Today, unchecked)
+	sortReport(report)
 }

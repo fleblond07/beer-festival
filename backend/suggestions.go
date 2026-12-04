@@ -286,23 +286,30 @@ func webURL(raw string) bool {
 	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != ""
 }
 
-func validateSuggestion(s *SuggestionInput) error {
-	s.Name = strings.TrimSpace(s.Name)
-	s.City = strings.TrimSpace(s.City)
-	s.Description = strings.TrimSpace(s.Description)
-	s.Region = strings.TrimSpace(s.Region)
-	s.Image = strings.TrimSpace(s.Image)
-	s.Website = strings.TrimSpace(s.Website)
-	s.SourceURL = strings.TrimSpace(s.SourceURL)
-	if s.Name == "" || len([]rune(s.Name)) > 200 {
+func trimSuggestion(s *SuggestionInput) {
+	for _, field := range []*string{&s.Name, &s.City, &s.Description, &s.Region, &s.Image, &s.Website, &s.SourceURL} {
+		*field = strings.TrimSpace(*field)
+	}
+}
+
+func longerThan(value string, limit int) bool {
+	return len([]rune(value)) > limit
+}
+
+func validateText(s *SuggestionInput) error {
+	if s.Name == "" || longerThan(s.Name, 200) {
 		return errors.New("name is required and must be at most 200 characters")
 	}
-	if s.City == "" || len([]rune(s.City)) > 100 || len([]rune(s.Region)) > 100 {
+	if s.City == "" || longerThan(s.City, 100) || longerThan(s.Region, 100) {
 		return errors.New("city is required; city and region must be at most 100 characters")
 	}
-	if len([]rune(s.Description)) > 500 {
+	if longerThan(s.Description, 500) {
 		return errors.New("description must be at most 500 characters")
 	}
+	return nil
+}
+
+func validateDates(s *SuggestionInput) error {
 	start, err := time.Parse(DefaultTimeFormat, s.StartDate)
 	if err != nil {
 		return errors.New("invalid start_date")
@@ -314,22 +321,48 @@ func validateSuggestion(s *SuggestionInput) error {
 	if end.Before(start) || end.Sub(start) >= MaxFestivalDays*24*time.Hour {
 		return errors.New("end_date must be on or after start_date and within 10 days")
 	}
-	if !webURL(s.SourceURL) || len(s.SourceURL) > 2000 {
+	return nil
+}
+
+func validLink(link string) bool {
+	return webURL(link) && len(link) <= 2000
+}
+
+func validateLinks(s *SuggestionInput) error {
+	if !validLink(s.SourceURL) {
 		return errors.New("source_url must be an http(s) URL")
 	}
 	for _, link := range []string{s.Website, s.Image} {
-		if link != "" && (!webURL(link) || len(link) > 2000) {
+		if link != "" && !validLink(link) {
 			return errors.New("website and image must be empty or http(s) URLs")
 		}
 	}
-	if math.IsNaN(s.Confidence) || s.Confidence < 0 || s.Confidence > 1 {
+	return nil
+}
+
+func within(value, low, high float64) bool {
+	return !math.IsNaN(value) && value >= low && value <= high
+}
+
+func validateNumbers(s *SuggestionInput) error {
+	if !within(s.Confidence, 0, 1) {
 		return errors.New("confidence must be between 0 and 1")
 	}
-	if math.IsNaN(s.Latitude) || math.IsNaN(s.Longitude) || s.Latitude < 41 || s.Latitude > 51.5 || s.Longitude < -5.5 || s.Longitude > 10 {
+	if !within(s.Latitude, 41, 51.5) || !within(s.Longitude, -5.5, 10) {
 		return errors.New("coordinates must be in metropolitan France")
 	}
 	if s.FestivalID != nil && *s.FestivalID <= 0 {
 		return errors.New("invalid festival_id")
+	}
+	return nil
+}
+
+func validateSuggestion(s *SuggestionInput) error {
+	trimSuggestion(s)
+	for _, check := range []func(*SuggestionInput) error{validateText, validateDates, validateLinks, validateNumbers} {
+		if err := check(s); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -371,6 +404,68 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	}
 }
 
+func validStatus(status string) bool {
+	return status == StatusPending || status == StatusApproved || status == StatusRejected
+}
+
+func listSuggestions(db DatabaseInterface, w http.ResponseWriter, r *http.Request) {
+	if !requireAdmin(db, w, r) {
+		return
+	}
+	status := r.URL.Query().Get("status")
+	if status == "" {
+		status = StatusPending
+	}
+	if !validStatus(status) {
+		http.Error(w, "Invalid status", http.StatusBadRequest)
+		return
+	}
+	suggestions, err := db.GetSuggestions(status)
+	if err != nil {
+		log.Printf("Error fetching suggestions: %v", err)
+		http.Error(w, DefaultErrorMessage, http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, suggestions)
+}
+
+func decodeBatch(w http.ResponseWriter, r *http.Request) (*SuggestionBatch, string) {
+	var batch SuggestionBatch
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, MaxSuggestionBody))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&batch); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
+		return nil, "Invalid request body"
+	}
+	if len(batch.Suggestions) > MaxSuggestionsPerPost {
+		return nil, "Too many suggestions"
+	}
+	for i := range batch.Suggestions {
+		if err := validateSuggestion(&batch.Suggestions[i]); err != nil {
+			return nil, fmt.Sprintf("suggestion %d: %v", i, err)
+		}
+	}
+	return &batch, ""
+}
+
+func createSuggestions(db DatabaseInterface, scraperToken string, w http.ResponseWriter, r *http.Request) {
+	if !scraperAllowed(r, scraperToken) {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	batch, problem := decodeBatch(w, r)
+	if batch == nil {
+		http.Error(w, problem, http.StatusBadRequest)
+		return
+	}
+	result, err := db.CreateSuggestions(batch.Suggestions)
+	if err != nil {
+		log.Printf("Error creating suggestions: %v", err)
+		http.Error(w, DefaultErrorMessage, http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func makeSuggestionsHandler(db DatabaseInterface, allowedOrigins, scraperToken string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		enableCORS(w, r, allowedOrigins)
@@ -378,53 +473,9 @@ func makeSuggestionsHandler(db DatabaseInterface, allowedOrigins, scraperToken s
 		case http.MethodOptions:
 			w.WriteHeader(http.StatusOK)
 		case http.MethodGet:
-			if !requireAdmin(db, w, r) {
-				return
-			}
-			status := r.URL.Query().Get("status")
-			if status == "" {
-				status = StatusPending
-			}
-			if status != StatusPending && status != StatusApproved && status != StatusRejected {
-				http.Error(w, "Invalid status", http.StatusBadRequest)
-				return
-			}
-			suggestions, err := db.GetSuggestions(status)
-			if err != nil {
-				log.Printf("Error fetching suggestions: %v", err)
-				http.Error(w, DefaultErrorMessage, http.StatusInternalServerError)
-				return
-			}
-			writeJSON(w, http.StatusOK, suggestions)
+			listSuggestions(db, w, r)
 		case http.MethodPost:
-			if !scraperAllowed(r, scraperToken) {
-				http.Error(w, "Unauthorized", http.StatusUnauthorized)
-				return
-			}
-			var batch SuggestionBatch
-			decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, MaxSuggestionBody))
-			decoder.DisallowUnknownFields()
-			if err := decoder.Decode(&batch); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
-				http.Error(w, "Invalid request body", http.StatusBadRequest)
-				return
-			}
-			if len(batch.Suggestions) > MaxSuggestionsPerPost {
-				http.Error(w, "Too many suggestions", http.StatusBadRequest)
-				return
-			}
-			for i := range batch.Suggestions {
-				if err := validateSuggestion(&batch.Suggestions[i]); err != nil {
-					http.Error(w, fmt.Sprintf("suggestion %d: %v", i, err), http.StatusBadRequest)
-					return
-				}
-			}
-			result, err := db.CreateSuggestions(batch.Suggestions)
-			if err != nil {
-				log.Printf("Error creating suggestions: %v", err)
-				http.Error(w, DefaultErrorMessage, http.StatusInternalServerError)
-				return
-			}
-			writeJSON(w, http.StatusOK, result)
+			createSuggestions(db, scraperToken, w, r)
 		default:
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		}

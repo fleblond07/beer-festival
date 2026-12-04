@@ -49,30 +49,42 @@ func sameCity(a, b string) bool {
 	return na != "" && na == nb
 }
 
-func findExisting(c Candidate, existing []Existing) *Existing {
-	if c.ExistingID != nil {
-		for i := range existing {
-			e := &existing[i]
-			if e.ID == *c.ExistingID && (normalize(e.Name) == normalize(c.Name) || sameCity(e.City, c.City)) {
-				return e
-			}
-		}
+func byID(c Candidate, existing []Existing) *Existing {
+	if c.ExistingID == nil {
+		return nil
 	}
-	name := normalize(c.Name)
-	var byName []*Existing
 	for i := range existing {
-		if name != "" && normalize(existing[i].Name) == name {
-			byName = append(byName, &existing[i])
+		e := &existing[i]
+		if e.ID == *c.ExistingID && (normalize(e.Name) == normalize(c.Name) || sameCity(e.City, c.City)) {
+			return e
 		}
 	}
-	for _, e := range byName {
+	return nil
+}
+
+func byName(c Candidate, existing []Existing) *Existing {
+	name := normalize(c.Name)
+	if name == "" {
+		return nil
+	}
+	var matches []*Existing
+	for i := range existing {
+		if normalize(existing[i].Name) == name {
+			matches = append(matches, &existing[i])
+		}
+	}
+	for _, e := range matches {
 		if sameCity(e.City, c.City) {
 			return e
 		}
 	}
-	if len(byName) == 1 {
-		return byName[0]
+	if len(matches) == 1 {
+		return matches[0]
 	}
+	return nil
+}
+
+func byWebsite(c Candidate, existing []Existing) *Existing {
 	site := canonicalURL(c.Website)
 	if site == "" {
 		return nil
@@ -80,6 +92,15 @@ func findExisting(c Candidate, existing []Existing) *Existing {
 	for i := range existing {
 		if canonicalURL(existing[i].Website) == site && sameCity(existing[i].City, c.City) {
 			return &existing[i]
+		}
+	}
+	return nil
+}
+
+func findExisting(c Candidate, existing []Existing) *Existing {
+	for _, find := range []func(Candidate, []Existing) *Existing{byID, byName, byWebsite} {
+		if e := find(c, existing); e != nil {
+			return e
 		}
 	}
 	return nil

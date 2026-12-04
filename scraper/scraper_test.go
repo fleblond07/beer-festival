@@ -126,7 +126,7 @@ func TestFindExistingTrustsIDOnlyWithMatchingNameOrCity(t *testing.T) {
 	if e := findExisting(candidate(func(c *Candidate) { c.ExistingID = id(3); c.Name = "Festi Bière"; c.City = "Chalon-sur-Saone" }), known); e == nil || e.ID != 3 {
 		t.Fatal("id with same city should match")
 	}
-	if e := findExisting(candidate(func(c *Candidate) { c.ExistingID = id(3) }), known); e != nil {
+	if findExisting(candidate(func(c *Candidate) { c.ExistingID = id(3) }), known) != nil {
 		t.Fatal("id pointing at an unrelated festival must not match")
 	}
 	if e := findExisting(candidate(func(c *Candidate) { c.Name = "GAMBRINUS FEST 2026"; c.City = "Béthune" }), known); e == nil || e.ID != 4 {
@@ -194,36 +194,45 @@ func TestClaudeArgsRestrictToolsAndSettings(t *testing.T) {
 	}
 }
 
-func TestPipelineClassifiesNewUpdatesAndRejections(t *testing.T) {
+const recheckPrefix = "You keep a French beer festival calendar up to date. For each festival"
+
+func chalon(start, end string) Candidate {
+	return candidate(func(c *Candidate) {
+		c.Name, c.City, c.ExistingID = "Chalon Festi Bière", "Chalon-sur-Saône", id(3)
+		c.StartDate, c.EndDate = start, end
+	})
+}
+
+func discoveryCandidates() []Candidate {
+	return []Candidate{
+		candidate(nil),
+		candidate(func(c *Candidate) { c.Confidence = 0.95 }),
+		candidate(func(c *Candidate) { c.Name, c.City = "Bruxelles Beer", "Brussels" }),
+		candidate(func(c *Candidate) { c.City, c.SourceURL = "Lille", "https://other.fr" }),
+		candidate(func(c *Candidate) {
+			c.Name, c.City, c.StartDate, c.EndDate = "Lille Beer Fest", "Lille", "2027-03-01", "2027-03-02"
+		}),
+	}
+}
+
+func classifiedReport(t *testing.T) (Report, *fakeRunner) {
 	runner := &fakeRunner{answer: func(prompt string) ([]byte, error) {
+		recheck := strings.HasPrefix(prompt, recheckPrefix)
 		switch {
-		case strings.Contains(prompt, "id=3 |") && strings.HasPrefix(prompt, "You keep a French beer festival calendar up to date. For each festival"):
-			return claudeOutput(t, []Candidate{
-				candidate(func(c *Candidate) {
-					c.Name, c.City, c.ExistingID = "Chalon Festi Bière", "Chalon-sur-Saône", id(3)
-					c.StartDate, c.EndDate = "2027-09-11", "2027-09-12"
-				}),
-				candidate(func(c *Candidate) {
-					c.Name, c.City, c.ExistingID = "Chalon Festi Bière", "Chalon-sur-Saône", id(3)
-					c.StartDate, c.EndDate = "2028-01-08", "2028-01-09"
-				}),
-			}), nil
-		case strings.Contains(prompt, "id=4 |") && strings.HasPrefix(prompt, "You keep a French beer festival calendar up to date. For each festival"):
+		case recheck && strings.Contains(prompt, "id=3 |"):
+			return claudeOutput(t, []Candidate{chalon("2027-09-11", "2027-09-12"), chalon("2028-01-08", "2028-01-09")}), nil
+		case recheck && strings.Contains(prompt, "id=4 |"):
 			return nil, errors.New("claude failed: rate limited")
 		default:
-			return claudeOutput(t, []Candidate{
-				candidate(nil),
-				candidate(func(c *Candidate) { c.Confidence = 0.95 }),
-				candidate(func(c *Candidate) { c.Name, c.City = "Bruxelles Beer", "Brussels" }),
-				candidate(func(c *Candidate) { c.City, c.SourceURL = "Lille", "https://other.fr" }),
-				candidate(func(c *Candidate) {
-					c.Name, c.City, c.StartDate, c.EndDate = "Lille Beer Fest", "Lille", "2027-03-01", "2027-03-02"
-				}),
-			}), nil
+			return claudeOutput(t, discoveryCandidates()), nil
 		}
 	}}
 	pipeline := testPipeline(t, runner)
-	report := pipeline.Run(context.Background(), known)
+	return pipeline.Run(context.Background(), known), runner
+}
+
+func TestPipelineRechecksPastFestivalsAndKeepsEarliestEdition(t *testing.T) {
+	report, runner := classifiedReport(t)
 	if report.Checked != 2 || report.Jobs != 2+len(regionGroups) || len(runner.prompts) != report.Jobs {
 		t.Fatalf("expected the two past festivals rechecked plus discovery, got %+v", report)
 	}
@@ -233,12 +242,27 @@ func TestPipelineClassifiesNewUpdatesAndRejections(t *testing.T) {
 	if u := report.Updates[0]; u.PreviousStartDate != "2025-09-08" || u.Region != "Bourgogne-Franche-Comté" || u.Latitude != 46.78 {
 		t.Fatalf("update details: %+v", u)
 	}
-	if len(report.New) != 2 || report.New[0].Confidence != 0.95 || report.New[0].Region != "Bretagne" || report.New[0].Longitude != -4.49 || report.New[0].City != "Brest" || report.New[1].City != "Lille" {
-		t.Fatalf("same name in another city must stay separate, and the best duplicate wins: %+v", report.New)
-	}
 	if len(report.Unchanged) != 1 || *report.Unchanged[0].ExistingID != 5 {
 		t.Fatalf("unchanged: %+v", report.Unchanged)
 	}
+}
+
+func TestPipelineDedupesNewFestivalsPerCity(t *testing.T) {
+	report, _ := classifiedReport(t)
+	if len(report.New) != 2 {
+		t.Fatalf("same name in another city must stay separate: %+v", report.New)
+	}
+	brest, lille := report.New[0], report.New[1]
+	if brest.City != "Brest" || brest.Confidence != 0.95 || brest.Region != "Bretagne" || brest.Longitude != -4.49 {
+		t.Fatalf("the best duplicate must win with geocoded data: %+v", brest)
+	}
+	if lille.City != "Lille" {
+		t.Fatalf("unexpected second festival: %+v", lille)
+	}
+}
+
+func TestPipelineRejectsAndReportsFailedRuns(t *testing.T) {
+	report, _ := classifiedReport(t)
 	if len(report.Rejected) != 1 || report.Rejected[0].Reasons[0] != "city not found in France" {
 		t.Fatalf("rejected: %+v", report.Rejected)
 	}
@@ -248,9 +272,13 @@ func TestPipelineClassifiesNewUpdatesAndRejections(t *testing.T) {
 	if len(report.Errors) != 1 || !strings.Contains(report.Errors[0], "rate limited") || report.CostUSD != 2.5 {
 		t.Fatalf("errors: %v cost %v", report.Errors, report.CostUSD)
 	}
+}
+
+func TestPrintReport(t *testing.T) {
+	report, _ := classifiedReport(t)
 	var out bytes.Buffer
 	printReport(&out, report)
-	for _, want := range []string{"NEW (2)", "#3 Chalon Festi Bière: 2025-09-08 → 2025-09-09 ⇒ 2027-09-11 → 2027-09-12", "NOT CHECKED, CLAUDE RUN FAILED (1)", "ERRORS (1)"} {
+	for _, want := range []string{"NEW (2)", "#3 Chalon Festi Bière: 2025-09-08 → 2025-09-09 ⇒ 2027-09-11 → 2027-09-12", "NOT CHECKED, CLAUDE RUN FAILED (1)", "REJECTED (1)", "ERRORS (1)"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("report missing %q:\n%s", want, out.String())
 		}

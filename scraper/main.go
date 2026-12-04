@@ -12,7 +12,6 @@ import (
 	"os/signal"
 	"strings"
 	"time"
-	_ "time/tzdata"
 )
 
 type Config struct {
