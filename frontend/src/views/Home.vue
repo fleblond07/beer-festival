@@ -23,17 +23,26 @@ import { NextFestival } from '@/components/NextFestival'
 import { FestivalMap } from '@/components/FestivalMap'
 import { FestivalList } from '@/components/FestivalList'
 import { useFestivals } from '@/composables/useFestivals'
+import { usePageMeta } from '@/composables/usePageMeta'
+import { festivalPath } from '@/services/festivalSeo'
 import type { Festival } from '@/types'
 
 const { nextFestival, sortedFestivals, loading, fetchFestivals } = useFestivals()
 const router = useRouter()
+
+usePageMeta({
+  title: 'Festivals de bière en France : agenda et carte',
+  description:
+    'Agenda des festivals de bière en France : dates, lieux et brasseries présentes. Trouvez le prochain festival de bière artisanale près de chez vous.',
+  path: '/',
+})
 
 onMounted(() => {
   fetchFestivals()
 })
 
 const handlePopupClick = (festival: Festival) => {
-  router.push(`/festival/${festival.id}`)
+  router.push(festivalPath(festival))
 }
 </script>
 

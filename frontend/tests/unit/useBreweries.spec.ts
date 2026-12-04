@@ -220,4 +220,33 @@ describe('useBreweries', () => {
       expect(error.value).toBe('Failed to fetch breweries')
     })
   })
+
+  describe('out-of-order responses', () => {
+    it('keeps the breweries of the latest request when an older one resolves last', async () => {
+      let resolveFirst: (value: Response) => void = () => {}
+      const firstResponse = new Promise<Response>(resolve => {
+        resolveFirst = resolve
+      })
+      global.fetch = vi
+        .fn()
+        .mockReturnValueOnce(firstResponse)
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () => Promise.resolve([mockBreweries[1]]),
+        } as Response)
+
+      const { breweries, loading, fetchBreweriesByFestival } = useBreweries()
+
+      const first = fetchBreweriesByFestival('1')
+      await fetchBreweriesByFestival('2')
+      resolveFirst({
+        ok: true,
+        json: () => Promise.resolve([mockBreweries[0]]),
+      } as Response)
+      await first
+
+      expect(breweries.value).toEqual([mockBreweries[1]])
+      expect(loading.value).toBe(false)
+    })
+  })
 })

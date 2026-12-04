@@ -868,6 +868,10 @@ func TestFestivalsHandlerWithDB(t *testing.T) {
 		if festivals[0].Name != "Test Festival" {
 			t.Errorf("Expected festival name 'Test Festival', got %s", festivals[0].Name)
 		}
+
+		if festivals[0].Slug != "test-festival" {
+			t.Errorf("Expected festival slug 'test-festival', got %s", festivals[0].Slug)
+		}
 	})
 
 	t.Run("returns error when database fails", func(t *testing.T) {

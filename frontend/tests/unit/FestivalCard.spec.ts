@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { config, mount, RouterLinkStub } from '@vue/test-utils'
 import FestivalCard from '@/components/FestivalCard/FestivalCard.vue'
 import type { Festival } from '@/types'
 import dayjs from 'dayjs'
@@ -14,6 +14,7 @@ vi.mock('vue-router', () => ({
 const createMockFestival = (overrides?: Partial<Festival>): Festival => ({
   id: 1,
   name: 'Test Festival',
+  slug: 'test-festival',
   description: 'A great beer festival',
   startDate: dayjs().add(10, 'days').format('YYYY-MM-DD'),
   endDate: dayjs().add(12, 'days').format('YYYY-MM-DD'),
@@ -28,6 +29,8 @@ const createMockFestival = (overrides?: Partial<Festival>): Festival => ({
   breweryCount: 50,
   ...overrides,
 })
+
+config.global.stubs = { RouterLink: RouterLinkStub }
 
 describe('FestivalCard', () => {
   describe('rendering', () => {
@@ -169,6 +172,20 @@ describe('FestivalCard', () => {
       expect(status.classes()).toContain('text-gray-200')
     })
 
+    it('should show an ongoing festival as in progress', () => {
+      const festival = createMockFestival({
+        startDate: dayjs().subtract(1, 'day').format('YYYY-MM-DD'),
+        endDate: dayjs().add(1, 'day').format('YYYY-MM-DD'),
+      })
+      const wrapper = mount(FestivalCard, {
+        props: { festival },
+      })
+
+      const status = wrapper.find('[data-testid="festival-status"]')
+      expect(status.text()).toBe('En cours')
+      expect(status.classes()).toContain('bg-accent-cyan/20')
+    })
+
     it('should show gray status for past festivals', () => {
       const festival = createMockFestival({
         startDate: dayjs().subtract(10, 'days').format('YYYY-MM-DD'),
@@ -204,7 +221,18 @@ describe('FestivalCard', () => {
       mockPush.mockClear()
       await wrapper.find('[data-testid="festival-card"]').trigger('click')
 
-      expect(mockPush).toHaveBeenCalledWith(`/festival/${festival.id}`)
+      expect(mockPush).toHaveBeenCalledWith('/festival/1-test-festival')
+    })
+
+    it('should render a crawlable link to the festival detail page', () => {
+      const festival = createMockFestival()
+      const wrapper = mount(FestivalCard, {
+        props: { festival },
+      })
+
+      const link = wrapper.findComponent(RouterLinkStub)
+      expect(link.props('to')).toBe('/festival/1-test-festival')
+      expect(link.text()).toBe(festival.name)
     })
 
     it('should not navigate when website link is clicked', async () => {

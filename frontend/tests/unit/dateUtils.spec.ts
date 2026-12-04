@@ -6,6 +6,9 @@ import {
   isPast,
   daysUntil,
   getDaysUntilText,
+  formatDateRangeProse,
+  isFinished,
+  getFestivalStatusText,
 } from '@/services/dateUtils'
 import dayjs from 'dayjs'
 
@@ -172,6 +175,60 @@ describe('dateUtils', () => {
       const result = getDaysUntilText(exactlyOneDayAway)
 
       expect(result).toMatch(/Demain|Dans 1 jours?|Aujourd'hui/)
+    })
+  })
+
+  describe('formatDateRangeProse', () => {
+    it('describes a single day', () => {
+      expect(formatDateRangeProse('2027-05-12', '2027-05-12')).toBe('le 12 mai 2027')
+    })
+
+    it('describes a range within one month', () => {
+      expect(formatDateRangeProse('2027-05-12', '2027-05-14')).toBe('du 12 au 14 mai 2027')
+    })
+
+    it('uses "1er" for the first day of a month', () => {
+      expect(formatDateRangeProse('2027-05-01', '2027-05-03')).toBe('du 1er au 3 mai 2027')
+    })
+
+    it('describes a range across months', () => {
+      expect(formatDateRangeProse('2027-04-30', '2027-05-02')).toBe('du 30 avril au 2 mai 2027')
+    })
+
+    it('describes a range across years', () => {
+      expect(formatDateRangeProse('2026-12-31', '2027-01-01')).toBe(
+        'du 31 décembre 2026 au 1er janvier 2027'
+      )
+    })
+  })
+
+  describe('isFinished', () => {
+    it('is false on the last day of the festival', () => {
+      expect(isFinished(dayjs().format('YYYY-MM-DD'))).toBe(false)
+    })
+
+    it('is true once the last day has passed', () => {
+      expect(isFinished(dayjs().subtract(1, 'day').format('YYYY-MM-DD'))).toBe(true)
+    })
+  })
+
+  describe('getFestivalStatusText', () => {
+    const day = (offset: number) => dayjs().add(offset, 'day').format('YYYY-MM-DD')
+
+    it('returns "Terminé" when the festival has ended', () => {
+      expect(getFestivalStatusText(day(-5), day(-3))).toBe('Terminé')
+    })
+
+    it('returns "En cours" when the festival started before today and is not over', () => {
+      expect(getFestivalStatusText(day(-1), day(1))).toBe('En cours')
+    })
+
+    it('returns "En cours" on the last day of the festival', () => {
+      expect(getFestivalStatusText(day(-2), day(0))).toBe('En cours')
+    })
+
+    it('falls back to the countdown for upcoming festivals', () => {
+      expect(getFestivalStatusText(day(60), day(62))).toMatch(/Dans \d+ mois/)
     })
   })
 })

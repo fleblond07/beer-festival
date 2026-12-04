@@ -1,4 +1,4 @@
-import dayjs from 'dayjs'
+import dayjs, { type Dayjs } from 'dayjs'
 import 'dayjs/locale/fr'
 
 dayjs.locale('fr')
@@ -20,6 +20,27 @@ export const formatDateRange = (startDate: string, endDate: string): string => {
   }
 
   return `${start.format('DD MMMM')} - ${end.format('DD MMMM YYYY')}`
+}
+
+const dayLabel = (date: Dayjs): string => (date.date() === 1 ? '1er' : String(date.date()))
+
+export const formatDateRangeProse = (startDate: string, endDate: string): string => {
+  const start = dayjs(startDate)
+  const end = dayjs(endDate)
+
+  if (start.isSame(end, 'day')) {
+    return `le ${dayLabel(start)} ${start.format('MMMM YYYY')}`
+  }
+
+  if (start.isSame(end, 'month')) {
+    return `du ${dayLabel(start)} au ${dayLabel(end)} ${end.format('MMMM YYYY')}`
+  }
+
+  if (start.isSame(end, 'year')) {
+    return `du ${dayLabel(start)} ${start.format('MMMM')} au ${dayLabel(end)} ${end.format('MMMM YYYY')}`
+  }
+
+  return `du ${dayLabel(start)} ${start.format('MMMM YYYY')} au ${dayLabel(end)} ${end.format('MMMM YYYY')}`
 }
 
 export const isUpcoming = (date: string): boolean => {
@@ -60,4 +81,20 @@ export const getDaysUntilText = (date: string): string => {
 
   const months = Math.floor(days / 30)
   return `Dans ${months} mois`
+}
+
+export const isFinished = (endDate: string): boolean => {
+  return dayjs(endDate).isBefore(dayjs(), 'day')
+}
+
+export const getFestivalStatusText = (startDate: string, endDate: string): string => {
+  if (isFinished(endDate)) {
+    return 'Terminé'
+  }
+
+  if (dayjs(startDate).isBefore(dayjs(), 'day')) {
+    return 'En cours'
+  }
+
+  return getDaysUntilText(startDate)
 }

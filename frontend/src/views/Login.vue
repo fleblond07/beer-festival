@@ -50,9 +50,12 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuth } from '@/services/auth'
+import { usePageMeta } from '@/composables/usePageMeta'
 
 const router = useRouter()
 const { login } = useAuth()
+
+usePageMeta({ title: 'Connexion', noindex: true })
 
 const email = ref('')
 const password = ref('')

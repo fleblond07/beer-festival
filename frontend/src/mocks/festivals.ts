@@ -4,6 +4,7 @@ export const mockFestivals: Festival[] = [
   {
     id: 1,
     name: 'Paris Beer Week',
+    slug: 'paris-beer-week',
     description:
       'La plus grande célébration de la bière artisanale à Paris avec plus de 100 brasseries.',
     startDate: '2026-11-15',
@@ -21,6 +22,7 @@ export const mockFestivals: Festival[] = [
   {
     id: 2,
     name: 'Festival de la Bière de Strasbourg',
+    slug: 'festival-de-la-biere-de-strasbourg',
     description: 'Le festival emblématique de bière alsacienne et européenne.',
     startDate: '2026-10-20',
     endDate: '2026-10-25',
@@ -37,6 +39,7 @@ export const mockFestivals: Festival[] = [
   {
     id: 3,
     name: 'Lyon Beer Festival',
+    slug: 'lyon-beer-festival',
     description: 'Festival innovant mettant en avant les brasseries artisanales françaises.',
     startDate: '2026-12-05',
     endDate: '2026-12-08',
@@ -53,6 +56,7 @@ export const mockFestivals: Festival[] = [
   {
     id: 4,
     name: 'Bordeaux Craft Beer Fest',
+    slug: 'bordeaux-craft-beer-fest',
     description: 'Dégustation de bières artisanales dans la capitale du vin.',
     startDate: '2027-03-12',
     endDate: '2027-03-15',
@@ -69,6 +73,7 @@ export const mockFestivals: Festival[] = [
   {
     id: 5,
     name: 'Lille Bière Festival',
+    slug: 'lille-biere-festival',
     description: 'Le festival du nord de la France célébrant les bières belges et françaises.',
     startDate: '2027-01-18',
     endDate: '2027-01-20',
@@ -85,6 +90,7 @@ export const mockFestivals: Festival[] = [
   {
     id: 6,
     name: 'Marseille Beer & Sea',
+    slug: 'marseille-beer-sea',
     description: 'Festival de bière avec vue sur la Méditerranée.',
     startDate: '2027-05-08',
     endDate: '2027-05-10',
@@ -101,6 +107,7 @@ export const mockFestivals: Festival[] = [
   {
     id: 7,
     name: 'Toulouse Hop Festival',
+    slug: 'toulouse-hop-festival',
     description: 'Célébration du houblon et des IPA dans la ville rose.',
     startDate: '2027-04-02',
     endDate: '2027-04-05',
@@ -117,6 +124,7 @@ export const mockFestivals: Festival[] = [
   {
     id: 8,
     name: 'Nantes Brasseurs Festival',
+    slug: 'nantes-brasseurs-festival',
     description: "Rencontre des meilleurs brasseurs de l'ouest de la France.",
     startDate: '2027-02-20',
     endDate: '2027-02-23',
@@ -133,6 +141,7 @@ export const mockFestivals: Festival[] = [
   {
     id: 9,
     name: 'Rennes Beer Week',
+    slug: 'rennes-beer-week',
     description: 'Une semaine dédiée à la découverte des bières bretonnes et internationales.',
     startDate: '2026-10-08',
     endDate: '2026-10-14',
@@ -149,6 +158,7 @@ export const mockFestivals: Festival[] = [
   {
     id: 10,
     name: 'Nice Mediterranean Beer Festival',
+    slug: 'nice-mediterranean-beer-festival',
     description: "Festival de bière sur la Côte d'Azur.",
     startDate: '2027-06-18',
     endDate: '2027-06-21',

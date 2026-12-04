@@ -9,4 +9,8 @@
   </div>
 </template>
 
-<script setup lang="ts"></script>
+<script setup lang="ts">
+import { usePageMeta } from '@/composables/usePageMeta'
+
+usePageMeta({ title: 'Administration', noindex: true })
+</script>
