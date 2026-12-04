@@ -59,6 +59,9 @@ services:
     container_name: beer-festival-frontend
     ports:
       - "1338:1338"
+    environment:
+      - API_URL=http://backend:1337
+      - SITE_URL=${SITE_URL:-https://festival-biere.fr}
     depends_on:
       backend:
         condition: service_healthy

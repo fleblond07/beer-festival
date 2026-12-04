@@ -77,7 +77,7 @@ This starts:
 
 - Postgres on `localhost:5432`
 - Backend on `http://localhost:1337`
-- Frontend on `http://localhost:1338`
+- Frontend on `http://localhost:1338`, served by the Go web server in `frontend/server`
 
 The admin user is created only when the Postgres volume is initialized and `ADMIN_EMAIL`/`ADMIN_PASSWORD` are both set. For an existing volume, insert or update the `users` table manually.
 
@@ -101,6 +101,7 @@ make test
 beer-festival/
 ├── db/                # Postgres initialization SQL
 ├── frontend/          # Vue.js frontend application
+│   └── server/        # Go web server that serves the built frontend with SEO markup
 ├── backend/           # Go backend API
 ├── scripts/           # Data transfer utilities
 └── Makefile           # Build and development commands
@@ -124,3 +125,27 @@ beer-festival/
 - `JWT_SECRET` - HMAC secret used to sign bearer tokens
 - `ADMIN_EMAIL` - Optional Docker init or transfer-script admin email
 - `ADMIN_PASSWORD` - Optional Docker init or transfer-script admin password
+
+## Web server and SEO
+
+In production the built Vue app is served by a small Go server (`frontend/server`, standard library only) instead of a static file server. For every page it adds the title, meta description, canonical URL, Open Graph tags, schema.org JSON-LD and a plain HTML version of the content inside `#app`, so search engines and AI crawlers that do not run JavaScript still see the festivals. Vue replaces that content when it mounts.
+
+- `GET /` - Upcoming festivals, `WebSite` and `ItemList` JSON-LD
+- `GET /festival/{id}-{slug}` - Festival page with `Festival` and `BreadcrumbList` JSON-LD; `/festival/{id}` and outdated slugs redirect (301) to the canonical URL; ended festivals stay online
+- `GET /brasseries` - Breweries with `ItemList` of `Brewery` JSON-LD
+- `GET /sitemap.xml` and `GET /robots.txt`
+- `/login`, `/admin` and unknown URLs are served with `noindex`; unknown URLs return a real 404
+- Files from `dist` are served as-is, with long-lived caching for `/assets/`
+
+API responses are cached in memory for 5 minutes, and the last good response is reused if the API fails. When there is no cached data and the API is unreachable, pages return 503 with `Retry-After` while still loading the app.
+
+Server routes mirror `frontend/src/router/index.ts`: when you add a Vue route, add it to `frontend/server/site.go` as well, otherwise it is served as a 404. Titles and descriptions are built in `frontend/src/services/festivalSeo.ts` and `frontend/server/seo.go`; keep them in sync (both test suites check the same expected strings).
+
+Web server configuration:
+
+- `PORT` - Port to listen on (default `1338`)
+- `API_URL` - Backend base URL (default `http://localhost:1337`; `http://backend:1337` in Docker Compose)
+- `SITE_URL` - Public site URL used for canonical URLs, JSON-LD and the sitemap (default `https://festival-biere.fr`)
+- `DIST_DIR` - Built frontend directory (default `dist`)
+
+Run it locally against a running backend with `make web`.
