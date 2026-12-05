@@ -37,3 +37,15 @@ jobs:
 
       - name: Type check
         run: cd frontend && npx vue-tsc -b --noEmit
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+          cache-dependency-path: frontend/server/go.mod
+
+      - name: Run web server tests
+        run: cd frontend/server && go test -v ./...
+
+      - name: Run web server Go vet
+        run: cd frontend/server && go vet ./...
