@@ -96,6 +96,16 @@ This builds only the frontend (`frontend/dist`); the Go backend is run with `go 
 make test
 ```
 
+## Deployment
+
+Every push to `main` runs the backend, frontend and scraper checks, then publishes three images to the GitHub Container Registry, each tagged `latest` and `sha-<commit>`:
+
+- `ghcr.io/fleblond07/beer-festival-backend`
+- `ghcr.io/fleblond07/beer-festival-frontend` (built with `VITE_API_URL` from `frontend/.env.prod`)
+- `ghcr.io/fleblond07/beer-festival-scraper`
+
+The homelab pulls `latest` once a day and restarts what changed. To roll back, pin a `sha-<commit>` tag on the homelab side.
+
 ## Project Structure
 
 ```text
