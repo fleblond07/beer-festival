@@ -3,6 +3,7 @@
     <NextFestival :festival="nextFestival" :loading="loading" data-testid="next-festival-section" />
 
     <FestivalMap
+      v-if="mounted"
       :festivals="sortedFestivals"
       data-testid="festival-map-section"
       @popup-click="handlePopupClick"
@@ -17,28 +18,34 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, defineAsyncComponent, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { NextFestival } from '@/components/NextFestival'
-import { FestivalMap } from '@/components/FestivalMap'
+import { useInitialData } from '@/initialData'
 import { FestivalList } from '@/components/FestivalList'
 import { useFestivals } from '@/composables/useFestivals'
 import { usePageMeta } from '@/composables/usePageMeta'
 import { festivalPath } from '@/services/festivalSeo'
 import type { Festival } from '@/types'
 
-const { nextFestival, sortedFestivals, loading, fetchFestivals } = useFestivals()
+const FestivalMap = defineAsyncComponent(() => import('@/components/FestivalMap/FestivalMap.vue'))
+const mounted = ref(false)
+const { festivals: initial } = useInitialData()
+const { festivals, nextFestival, sortedFestivals, loading, fetchFestivals } = useFestivals()
+if (initial) festivals.value = initial
 const router = useRouter()
 
-usePageMeta({
+usePageMeta(() => ({
+  festivals: sortedFestivals.value,
   title: 'Festivals de bière en France : agenda et carte',
   description:
     'Agenda des festivals de bière en France : dates, lieux et brasseries présentes. Trouvez le prochain festival de bière artisanale près de chez vous.',
   path: '/',
-})
+}))
 
 onMounted(() => {
-  fetchFestivals()
+  mounted.value = true
+  if (!initial) fetchFestivals()
 })
 
 const handlePopupClick = (festival: Festival) => {

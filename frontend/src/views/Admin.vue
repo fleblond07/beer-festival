@@ -119,6 +119,7 @@
 </template>
 
 <script setup lang="ts">
+import { safeUrl } from '@/services/safeUrl'
 import { usePageMeta } from '@/composables/usePageMeta'
 import { onMounted, reactive } from 'vue'
 import { useRouter } from 'vue-router'
@@ -133,15 +134,6 @@ const router = useRouter()
 const { isAuthenticated } = useAuth()
 const { suggestions, loading, error, fetchSuggestions, review } = useSuggestions()
 const busy = reactive(new Set<number>())
-
-const safeUrl = (value: string) => {
-  try {
-    const url = new URL(value)
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : undefined
-  } catch {
-    return undefined
-  }
-}
 
 const leaveIfLoggedOut = () => {
   if (!isAuthenticated()) {
