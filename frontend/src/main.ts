@@ -9,8 +9,7 @@ let data: InitialData = JSON.parse(seed?.textContent || '{}')
 const router = makeRouter()
 const app = seed && !data.missing ? createSSRApp(App) : createApp(App)
 app.provide(initialData, () => data).use(router)
-router.isReady().then(() => {
-  app.mount('#app')
-  seed?.remove()
-  data = {}
-})
+await router.isReady()
+app.mount('#app')
+seed?.remove()
+data = {}

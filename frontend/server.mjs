@@ -28,7 +28,7 @@ export async function createSite(api, origin) {
       res.setHeader('Allow', 'GET, HEAD')
       return send(405, 'Method not allowed', 'text/plain')
     }
-    const [path] = req.url.split('?')
+    const path = req.url.split('?', 1)[0]
     if (/^\/assets\/[\w.-]+$/.test(path) || path === '/logo-festival-biere.png') {
       return assets(req, res, () => send(404, 'Not found', 'text/plain'))
     }
@@ -51,8 +51,14 @@ export async function createSite(api, origin) {
     const segment = /^\/festival\/([^/]+)\/?$/.exec(path)?.[1]
     const canonical = segment ? snapshot.paths.get(parseFestivalId(segment)) : undefined
     if (canonical) {
-      // Only generated, validated local paths can become redirect targets.
-      res.writeHead(301, { Location: canonical + req.url.slice(path.length) })
+      const target = new URL(origin)
+      target.pathname = canonical
+      const query = req.url.indexOf('?')
+      if (query >= 0) target.search = new URLSearchParams(req.url.slice(query + 1)).toString()
+      if (target.origin !== origin || !target.pathname.startsWith('/festival/')) {
+        return send(404, snapshot.notFound)
+      }
+      res.writeHead(301, { Location: target.pathname + target.search })
       return res.end()
     }
     send(404, snapshot.notFound)

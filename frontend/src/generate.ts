@@ -4,13 +4,13 @@ import App from './App.vue'
 import { makeRouter } from './router'
 import { initialData, type InitialData } from './initialData'
 import { pageTags, pageTitle, type PageMeta } from './services/pageMeta'
-import { festivalPath, parseFestivalId } from './services/festivalSeo'
+import { festivalPath } from './services/festivalSeo'
 import type { Brewery, Festival } from './types'
 
-export { parseFestivalId }
+export { parseFestivalId } from './services/festivalSeo'
 
 function scriptJSON(value: unknown) {
-  return JSON.stringify(value).replaceAll('<', '\\u003c')
+  return JSON.stringify(value).replaceAll('<', String.raw`\u003c`)
 }
 
 async function renderHead(meta: PageMeta, origin: string) {
@@ -94,7 +94,7 @@ export async function generate(template: string, origin: string, api: string) {
   const sitemap =
     '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
     [...pages.keys()]
-      .sort()
+      .sort((a, b) => a.localeCompare(b))
       .map(path => '<url><loc>' + origin + path + '</loc></url>')
       .join('') +
     '</urlset>'

@@ -45,7 +45,7 @@ usePageMeta(() => ({
 
 onMounted(() => {
   mounted.value = true
-  if (!initial) fetchFestivals()
+  if (!initial) void fetchFestivals()
 })
 
 const handlePopupClick = (festival: Festival) => {
