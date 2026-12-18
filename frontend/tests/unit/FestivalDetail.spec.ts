@@ -1,9 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import dayjs from 'dayjs'
 import { reactive } from 'vue'
 import FestivalDetail from '@/views/FestivalDetail.vue'
 import type { Festival } from '@/types'
+
+enableAutoUnmount(afterEach)
 
 const mockReplace = vi.fn()
 const mockRoute = reactive({
