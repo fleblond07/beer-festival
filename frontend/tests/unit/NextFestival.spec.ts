@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { config, mount, RouterLinkStub } from '@vue/test-utils'
 import NextFestival from '@/components/NextFestival/NextFestival.vue'
 import type { Festival } from '@/types'
 import dayjs from 'dayjs'
@@ -14,6 +14,7 @@ vi.mock('vue-router', () => ({
 const createMockFestival = (overrides?: Partial<Festival>): Festival => ({
   id: 1,
   name: 'Test Festival',
+  slug: 'test-festival',
   description: 'A great beer festival in the heart of France',
   startDate: dayjs().add(10, 'days').format('YYYY-MM-DD'),
   endDate: dayjs().add(12, 'days').format('YYYY-MM-DD'),
@@ -28,6 +29,8 @@ const createMockFestival = (overrides?: Partial<Festival>): Festival => ({
   breweryCount: 50,
   ...overrides,
 })
+
+config.global.stubs = { RouterLink: RouterLinkStub }
 
 describe('NextFestival', () => {
   describe('with festival', () => {
@@ -279,7 +282,16 @@ describe('NextFestival', () => {
       const heroCard = wrapper.find('[data-testid="hero-card"]')
       await heroCard.trigger('click')
 
-      expect(mockPush).toHaveBeenCalledWith('/festival/123')
+      expect(mockPush).toHaveBeenCalledWith('/festival/123-test-festival')
+    })
+
+    it('should render a crawlable link to the festival detail page', () => {
+      const festival = createMockFestival({ id: 123 })
+      const wrapper = mount(NextFestival, {
+        props: { festival, loading: false },
+      })
+
+      expect(wrapper.findComponent(RouterLinkStub).props('to')).toBe('/festival/123-test-festival')
     })
 
     it('should not navigate when festival is null', async () => {

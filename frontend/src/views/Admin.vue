@@ -119,12 +119,15 @@
 </template>
 
 <script setup lang="ts">
+import { usePageMeta } from '@/composables/usePageMeta'
 import { onMounted, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSuggestions } from '@/composables/useSuggestions'
 import { formatDateRange } from '@/services/dateUtils'
 import { useAuth } from '@/services/auth'
 import type { ReviewAction } from '@/types'
+
+usePageMeta({ title: 'Administration', noindex: true })
 
 const router = useRouter()
 const { isAuthenticated } = useAuth()

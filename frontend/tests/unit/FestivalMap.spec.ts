@@ -50,6 +50,7 @@ vi.mock('leaflet', () => {
 const createMockFestival = (id: string, overrides?: Partial<Festival>): Festival => ({
   id,
   name: `Test Festival ${id}`,
+  slug: `test-festival-${id}`,
   description: 'A great beer festival',
   startDate: dayjs().add(10, 'days').format('YYYY-MM-DD'),
   endDate: dayjs().add(12, 'days').format('YYYY-MM-DD'),

@@ -1,15 +1,21 @@
-import dayjs from 'dayjs'
+import dayjs, { type Dayjs } from 'dayjs'
 import 'dayjs/locale/fr'
 
 dayjs.locale('fr')
 
+// The API serializes PostgreSQL DATE columns at midnight UTC. Preserve the
+// calendar portion regardless of the visitor's time zone.
+const paris = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' })
+const calendarDay = (date: string) => dayjs(date.slice(0, 10))
+const today = () => dayjs(paris.format(new Date()))
+
 export const formatDate = (date: string, format = 'DD MMMM YYYY'): string => {
-  return dayjs(date).format(format)
+  return calendarDay(date).format(format)
 }
 
 export const formatDateRange = (startDate: string, endDate: string): string => {
-  const start = dayjs(startDate)
-  const end = dayjs(endDate)
+  const start = calendarDay(startDate)
+  const end = calendarDay(endDate)
 
   if (start.isSame(end, 'day')) {
     return formatDate(startDate)
@@ -22,16 +28,37 @@ export const formatDateRange = (startDate: string, endDate: string): string => {
   return `${start.format('DD MMMM')} - ${end.format('DD MMMM YYYY')}`
 }
 
+const dayLabel = (date: Dayjs): string => (date.date() === 1 ? '1er' : String(date.date()))
+
+export const formatDateRangeProse = (startDate: string, endDate: string): string => {
+  const start = calendarDay(startDate)
+  const end = calendarDay(endDate)
+
+  if (start.isSame(end, 'day')) {
+    return `le ${dayLabel(start)} ${start.format('MMMM YYYY')}`
+  }
+
+  if (start.isSame(end, 'month')) {
+    return `du ${dayLabel(start)} au ${dayLabel(end)} ${end.format('MMMM YYYY')}`
+  }
+
+  if (start.isSame(end, 'year')) {
+    return `du ${dayLabel(start)} ${start.format('MMMM')} au ${dayLabel(end)} ${end.format('MMMM YYYY')}`
+  }
+
+  return `du ${dayLabel(start)} ${start.format('MMMM YYYY')} au ${dayLabel(end)} ${end.format('MMMM YYYY')}`
+}
+
 export const isUpcoming = (date: string): boolean => {
-  return dayjs(date).isAfter(dayjs())
+  return calendarDay(date).isAfter(today())
 }
 
 export const isPast = (date: string): boolean => {
-  return dayjs(date).isBefore(dayjs())
+  return calendarDay(date).isBefore(today())
 }
 
 export const daysUntil = (date: string): number => {
-  return dayjs(date).diff(dayjs(), 'day')
+  return calendarDay(date).diff(today(), 'day')
 }
 
 export const getDaysUntilText = (date: string): string => {
@@ -60,4 +87,18 @@ export const getDaysUntilText = (date: string): string => {
 
   const months = Math.floor(days / 30)
   return `Dans ${months} mois`
+}
+
+export const isFinished = isPast
+
+export const getFestivalStatusText = (startDate: string, endDate: string): string => {
+  if (isFinished(endDate)) {
+    return 'Terminé'
+  }
+
+  if (isPast(startDate)) {
+    return 'En cours'
+  }
+
+  return getDaysUntilText(startDate)
 }

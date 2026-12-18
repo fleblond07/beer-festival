@@ -52,6 +52,10 @@ func makeFestivalsHandler(db DatabaseInterface, allowedOrigins string) http.Hand
 			return
 		}
 
+		for i := range festivals {
+			festivals[i].Slug = Slugify(festivals[i].Name)
+		}
+
 		w.Header().Set(HeaderContentType, ContentTypeJSON)
 		if err := json.NewEncoder(w).Encode(festivals); err != nil {
 			log.Printf("Error encoding festivals: %v", err)

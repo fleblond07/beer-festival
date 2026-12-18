@@ -1,12 +1,25 @@
 <template>
   <div class="min-h-screen bg-dark-bg text-white">
-    <div v-if="loading" class="flex justify-center items-center min-h-screen">
+    <div v-if="!ready" class="flex justify-center items-center min-h-screen">
       <div class="text-xl text-gray-300">Chargement...</div>
+    </div>
+
+    <div v-else-if="error" class="flex justify-center items-center min-h-screen">
+      <div class="text-center">
+        <h1 class="text-2xl font-bold mb-4" data-testid="festival-detail-error">
+          Impossible de charger le festival
+        </h1>
+        <router-link to="/" class="text-accent-cyan hover:text-accent-pink transition-colors">
+          Retour à l'accueil
+        </router-link>
+      </div>
     </div>
 
     <div v-else-if="!festival" class="flex justify-center items-center min-h-screen">
       <div class="text-center">
-        <h1 class="text-2xl font-bold mb-4">Festival non trouvé</h1>
+        <h1 class="text-2xl font-bold mb-4" data-testid="festival-detail-not-found">
+          Festival non trouvé
+        </h1>
         <router-link to="/" class="text-accent-cyan hover:text-accent-pink transition-colors">
           Retour à l'accueil
         </router-link>
@@ -202,26 +215,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
-import { useRoute } from 'vue-router'
-import { useFestivals } from '@/composables/useFestivals'
-import { useBreweries } from '@/composables/useBreweries'
-import { formatDateRange, getDaysUntilText, isUpcoming } from '@/services/dateUtils'
+import { computed } from 'vue'
+import { useFestivalDetail } from '@/composables/useFestivalDetail'
+import { formatDateRange, getFestivalStatusText, isFinished } from '@/services/dateUtils'
 
-const route = useRoute()
-const festivalId = route.params.id as string
-
-const { sortedFestivals, loading, fetchFestivals } = useFestivals()
-const {
-  breweries,
-  loading: breweriesLoading,
-  error: breweriesError,
-  fetchBreweriesByFestival,
-} = useBreweries()
-
-const festival = computed(() => {
-  return sortedFestivals.value.find(f => f.id === Number(festivalId))
-})
+const { ready, festival, error, breweries, breweriesLoading, breweriesError } = useFestivalDetail()
 
 const formattedDateRange = computed(() => {
   if (!festival.value) return ''
@@ -230,22 +228,15 @@ const formattedDateRange = computed(() => {
 
 const statusText = computed(() => {
   if (!festival.value) return ''
-  return getDaysUntilText(festival.value.startDate)
+  return getFestivalStatusText(festival.value.startDate, festival.value.endDate)
 })
 
 const statusClass = computed(() => {
   if (!festival.value) return ''
-  if (isUpcoming(festival.value.startDate)) {
-    return 'bg-accent-cyan/20 text-gray-200'
+  if (isFinished(festival.value.endDate)) {
+    return 'bg-gray-700 text-gray-200'
   }
-  return 'bg-gray-700 text-gray-200'
-})
-
-onMounted(async () => {
-  await fetchFestivals()
-  if (festivalId) {
-    await fetchBreweriesByFestival(festivalId)
-  }
+  return 'bg-accent-cyan/20 text-gray-200'
 })
 </script>
 
