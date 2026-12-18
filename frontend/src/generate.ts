@@ -70,7 +70,7 @@ export async function generate(template: string, origin: string, api: string) {
     pages.set(path, await renderPage(template, origin, path, data))
   }
   await Promise.all([add('/', { festivals }), add('/brasseries', { breweries })])
-  // Bound concurrent API traffic on the homelab.
+  // Fetch at most four brewery lists at a time.
   for (let i = 0; i < festivals.length; i += 4) {
     await Promise.all(
       festivals.slice(i, i + 4).map(async festival => {
