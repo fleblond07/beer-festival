@@ -37,3 +37,7 @@ jobs:
 
       - name: Type check
         run: cd frontend && npx vue-tsc -b --noEmit
+
+      - name: Build Vue bundles and test static generation
+        working-directory: frontend
+        run: npm run build && npm run test:static

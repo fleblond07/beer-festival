@@ -9,6 +9,7 @@ import globals from 'globals'
 
 export default [
   js.configs.recommended,
+  { files: ['**/*.mjs'], languageOptions: { globals: globals.node } },
   ...pluginVue.configs['flat/recommended'],
   prettierConfig,
   {
@@ -38,6 +39,6 @@ export default [
     },
   },
   {
-    ignores: ['dist/**', 'node_modules/**', 'coverage/**', 'playwright-report/**'],
+    ignores: ['dist/**', 'renderer/**', 'node_modules/**', 'coverage/**', 'playwright-report/**'],
   },
 ]

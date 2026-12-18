@@ -57,6 +57,9 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
     container_name: beer-festival-frontend
+    environment:
+      API_URL: http://backend:1337
+      SITE_URL: ${SITE_URL:-https://festival-biere.fr}
     ports:
       - "1338:1338"
     depends_on:

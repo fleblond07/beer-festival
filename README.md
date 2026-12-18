@@ -141,3 +141,21 @@ It needs the `claude` CLI logged in, or `CLAUDE_CODE_OAUTH_TOKEN` from `claude s
 - `JWT_SECRET` - HMAC secret used to sign bearer tokens
 - `ADMIN_EMAIL` - Optional Docker init or transfer-script admin email
 - `ADMIN_PASSWORD` - Optional Docker init or transfer-script admin password
+
+## Static public pages
+
+The production Node process builds a static snapshot at startup and every 15 minutes.
+It uses the Vue routes, components and metadata from the client build. Each public
+request reads finished HTML from memory. Vue hydrates it with the embedded data.
+The admin and login screens remain client-only.
+
+From `frontend/`, run `npm ci`, set `VITE_API_URL` to the browser-facing API,
+then run `npm run build` and `API_URL=http://localhost:1337 npm start`.
+Open port 1338. The container uses `http://backend:1337` on the Compose network.
+Set `SITE_URL` for a different canonical origin. Run `npm run test:static` after
+building to test generation and refresh with a local fixture API.
+
+The server swaps snapshots only after every page succeeds. On failure it retries
+after one minute and keeps the previous snapshot for up to 24 hours. Without
+a valid snapshot the public pages return HTTP 503 with Retry-After. A restart
+requires the backend to be reachable. Use GET / to check readiness.

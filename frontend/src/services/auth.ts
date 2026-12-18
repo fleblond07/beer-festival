@@ -13,10 +13,11 @@ export interface LoginResponse {
   user: User
 }
 
-const accessToken = ref<string | null>(localStorage.getItem('accessToken'))
+const storage = typeof window === 'undefined' ? undefined : window.localStorage
+const accessToken = ref<string | null>(storage?.getItem('accessToken') ?? null)
 const currentUser = ref<User | null>(null)
 
-const storedUser = localStorage.getItem('user')
+const storedUser = storage?.getItem('user')
 if (storedUser) {
   try {
     currentUser.value = JSON.parse(storedUser)

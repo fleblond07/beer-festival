@@ -108,7 +108,7 @@
             {{ festival.description }}
           </p>
 
-          <div v-if="festival.website" class="mb-8">
+          <div v-if="safeUrl(festival.website)" class="mb-8">
             <a
               :href="festival.website"
               target="_blank"
@@ -196,7 +196,7 @@
                   {{ brewery.city }}
                 </div>
                 <a
-                  v-if="brewery.website"
+                  v-if="safeUrl(brewery.website)"
                   :href="brewery.website"
                   target="_blank"
                   rel="noopener noreferrer"
@@ -215,6 +215,7 @@
 </template>
 
 <script setup lang="ts">
+import { safeUrl } from '@/services/safeUrl'
 import { computed } from 'vue'
 import { useFestivalDetail } from '@/composables/useFestivalDetail'
 import { formatDateRange, getFestivalStatusText, isFinished } from '@/services/dateUtils'

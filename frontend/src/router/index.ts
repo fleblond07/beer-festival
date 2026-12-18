@@ -1,4 +1,4 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHistory, createMemoryHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
 import { useAuth } from '@/services/auth'
 import Home from '@/views/Home.vue'
@@ -42,28 +42,17 @@ const routes: RouteRecordRaw[] = [
   },
 ]
 
-const router = createRouter({
-  history: createWebHistory(),
-  routes,
-})
+export function makeRouter() {
+  const router = createRouter({
+    history: import.meta.env.SSR ? createMemoryHistory() : createWebHistory(),
+    routes,
+  })
 
-router.beforeEach(async (to, from, next) => {
-  const { verify, isAuthenticated } = useAuth()
+  router.beforeEach(async to => {
+    if (!to.meta.requiresAuth) return
+    const { verify, isAuthenticated } = useAuth()
+    if (!isAuthenticated() || !(await verify())) return '/login'
+  })
 
-  if (to.meta.requiresAuth) {
-    if (!isAuthenticated()) {
-      next('/login')
-      return
-    }
-
-    const isValid = await verify()
-    if (!isValid) {
-      next('/login')
-      return
-    }
-  }
-
-  next()
-})
-
-export default router
+  return router
+}
