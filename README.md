@@ -98,13 +98,24 @@ make test
 
 ## Deployment
 
-Every push to `main` runs the backend, frontend and scraper checks, then publishes three images to the GitHub Container Registry, each tagged `latest` and `sha-<commit>`:
+Pull requests build all three images without pushing them. On main, the workflow stages each image under `sha-<commit>`. Only after all builds and validation jobs succeed does it promote the release to `latest`:
 
 - `ghcr.io/fleblond07/beer-festival-backend`
 - `ghcr.io/fleblond07/beer-festival-frontend` (built with `VITE_API_URL` from `frontend/.env.prod`)
 - `ghcr.io/fleblond07/beer-festival-scraper`
 
-The homelab pulls `latest` once a day and restarts what changed. To roll back, pin a `sha-<commit>` tag on the homelab side.
+Use the backend image as the release pointer. Promotion updates it last.
+Read its revision once and pin all three services to that revision. Pulling
+three independent `latest` tags can mix releases if promotion is interrupted.
+
+```sh
+image=ghcr.io/fleblond07/beer-festival-backend:latest
+docker pull "$image"
+revision=$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image")
+printf 'sha-%s\n' "$revision"
+```
+
+For rollback, use the same previous SHA tag for all three images.
 
 ## Project Structure
 
