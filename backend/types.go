@@ -65,6 +65,7 @@ type Config struct {
 	AllowedOrigins string
 	DatabaseURL    string
 	JWTSecret      string
+	ScraperToken   string
 }
 
 type LoginRequest struct {
@@ -96,4 +97,7 @@ type DatabaseInterface interface {
 	GetBreweries() ([]Brewery, error)
 	GetBreweriesByFestival(festivalID string) ([]Brewery, error)
 	CreateFestival(festival *FestivalDB) (*FestivalDB, error)
+	CreateSuggestions(suggestions []SuggestionInput) (*SuggestionBatchResult, error)
+	GetSuggestions(status string) ([]Suggestion, error)
+	ReviewSuggestion(id int64, approve bool) (*Suggestion, error)
 }

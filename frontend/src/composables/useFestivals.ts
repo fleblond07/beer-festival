@@ -1,6 +1,6 @@
 import { ref, computed } from 'vue'
 import type { Festival } from '@/types'
-import dayjs from 'dayjs'
+import { isFinished, isUpcoming } from '@/services/dateUtils'
 
 const API_FESTIVAL_URL_PATH = `${import.meta.env.VITE_API_URL}/api/festivals`
 
@@ -26,31 +26,19 @@ export function useFestivals() {
     }
   }
 
-  const nextFestival = computed(() => {
-    const now = dayjs()
-    const upcoming = festivals.value
-      .filter(festival => dayjs(festival.startDate).isAfter(now))
-      .sort((a, b) => dayjs(a.startDate).diff(dayjs(b.startDate)))
+  const sortedFestivals = computed(() =>
+    festivals.value
+      .filter(festival => !isFinished(festival.endDate))
+      .sort(
+        (a, b) =>
+          Number(isUpcoming(b.startDate)) - Number(isUpcoming(a.startDate)) ||
+          a.startDate.localeCompare(b.startDate)
+      )
+  )
 
-    return upcoming[0] || null
-  })
-
-  const sortedFestivals = computed(() => {
-    const now = dayjs()
-    return [...festivals.value]
-      .filter(festival => dayjs(festival.endDate).isAfter(now))
-      .sort((a, b) => {
-        const aDate = dayjs(a.startDate)
-        const bDate = dayjs(b.startDate)
-        const aIsUpcoming = aDate.isAfter(now)
-        const bIsUpcoming = bDate.isAfter(now)
-
-        if (aIsUpcoming && !bIsUpcoming) return -1
-        if (!aIsUpcoming && bIsUpcoming) return 1
-
-        return aDate.diff(bDate)
-      })
-  })
+  const nextFestival = computed(
+    () => sortedFestivals.value.find(festival => isUpcoming(festival.startDate)) ?? null
+  )
 
   const getFestivalsByRegion = (region: string): Festival[] => {
     return festivals.value.filter(festival => festival.region === region)

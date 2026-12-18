@@ -1,4 +1,4 @@
-.PHONY: help backend frontend web dev install build test test-backend test-frontend test-web clean
+.PHONY: help backend frontend dev install build test test-backend test-scraper test-frontend scraper clean
 
 .DEFAULT_GOAL := help
 
@@ -24,10 +24,6 @@ frontend: ## Start the frontend development server
 	@echo "$(BLUE)Starting frontend development server...$(RESET)"
 	cd frontend && npm run dev
 
-web: build ## Serve the built frontend with the SEO web server
-	@echo "$(BLUE)Starting web server...$(RESET)"
-	cd frontend/server && DIST_DIR=../dist go run .
-
 dev: ## Start both backend and frontend concurrently
 	@echo "$(BLUE)Starting backend and frontend...$(RESET)"
 	@$(MAKE) -j2 backend frontend
@@ -37,19 +33,22 @@ build: ## Build the frontend for production
 	cd frontend && npm run build
 	@echo "$(GREEN)Frontend built successfully!$(RESET)"
 
-test: test-backend test-frontend test-web ## Run all tests
+test: test-backend test-scraper test-frontend ## Run all tests
 
 test-backend: ## Run backend tests
 	@echo "$(BLUE)Running backend tests...$(RESET)"
 	cd backend && go test -v
 
+test-scraper: ## Run scraper tests
+	@echo "$(BLUE)Running scraper tests...$(RESET)"
+	cd scraper && go test -v
+
+scraper: ## Dry run of the festival scraper (prints proposals, writes nothing)
+	cd scraper && go run .
+
 test-frontend: ## Run frontend unit tests
 	@echo "$(BLUE)Running frontend unit tests...$(RESET)"
 	cd frontend && npm run test
-
-test-web: ## Run web server tests
-	@echo "$(BLUE)Running web server tests...$(RESET)"
-	cd frontend/server && go test -v ./...
 
 test-e2e: ## Run frontend e2e tests
 	@echo "$(BLUE)Running frontend e2e tests...$(RESET)"

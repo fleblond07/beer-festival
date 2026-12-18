@@ -215,37 +215,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { useFestivals } from '@/composables/useFestivals'
-import { useBreweries } from '@/composables/useBreweries'
-import { usePageMeta } from '@/composables/usePageMeta'
+import { computed } from 'vue'
+import { useFestivalDetail } from '@/composables/useFestivalDetail'
 import { formatDateRange, getFestivalStatusText, isFinished } from '@/services/dateUtils'
-import {
-  festivalPageDescription,
-  festivalPageTitle,
-  festivalPath,
-  parseFestivalId,
-} from '@/services/festivalSeo'
 
-const route = useRoute()
-const router = useRouter()
-const festivalId = computed(() => parseFestivalId(String(route.params.id ?? '')))
-
-const { festivals, error, fetchFestivals } = useFestivals()
-const {
-  breweries,
-  loading: breweriesLoading,
-  error: breweriesError,
-  fetchBreweriesByFestival,
-} = useBreweries()
-
-const ready = ref(false)
-
-const festival = computed(() => {
-  if (festivalId.value === null) return undefined
-  return festivals.value.find(f => f.id === festivalId.value)
-})
+const { ready, festival, error, breweries, breweriesLoading, breweriesError } = useFestivalDetail()
 
 const formattedDateRange = computed(() => {
   if (!festival.value) return ''
@@ -264,40 +238,6 @@ const statusClass = computed(() => {
   }
   return 'bg-accent-cyan/20 text-gray-200'
 })
-
-usePageMeta(() => {
-  if (!ready.value) return null
-  if (error.value) return { title: 'Festival' }
-  if (!festival.value) return { title: 'Festival introuvable', noindex: true }
-  return {
-    title: festivalPageTitle(festival.value),
-    description: festivalPageDescription(festival.value),
-    path: festivalPath(festival.value),
-  }
-})
-
-let latestLoad = 0
-
-const loadFestival = async (id: number | null) => {
-  const load = ++latestLoad
-  ready.value = false
-
-  if (id !== null) {
-    await Promise.all([fetchFestivals(), fetchBreweriesByFestival(String(id))])
-  }
-  if (load !== latestLoad) return
-
-  ready.value = true
-
-  if (festival.value) {
-    const canonicalPath = festivalPath(festival.value)
-    if (route.path !== canonicalPath) {
-      await router.replace({ path: canonicalPath, query: route.query, hash: route.hash })
-    }
-  }
-}
-
-watch(festivalId, loadFestival, { immediate: true })
 </script>
 
 <style scoped>

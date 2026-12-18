@@ -227,6 +227,30 @@ type MockDatabase struct {
 	getBreweriesByFestivalFunc func(festivalID string) ([]Brewery, error)
 	getBreweriesFunc           func() ([]Brewery, error)
 	createFestivalFunc         func(festival *FestivalDB) (*FestivalDB, error)
+	createSuggestionsFunc      func(suggestions []SuggestionInput) (*SuggestionBatchResult, error)
+	getSuggestionsFunc         func(status string) ([]Suggestion, error)
+	reviewSuggestionFunc       func(id int64, approve bool) (*Suggestion, error)
+}
+
+func (m *MockDatabase) CreateSuggestions(suggestions []SuggestionInput) (*SuggestionBatchResult, error) {
+	if m.createSuggestionsFunc != nil {
+		return m.createSuggestionsFunc(suggestions)
+	}
+	return &SuggestionBatchResult{}, nil
+}
+
+func (m *MockDatabase) GetSuggestions(status string) ([]Suggestion, error) {
+	if m.getSuggestionsFunc != nil {
+		return m.getSuggestionsFunc(status)
+	}
+	return []Suggestion{}, nil
+}
+
+func (m *MockDatabase) ReviewSuggestion(id int64, approve bool) (*Suggestion, error) {
+	if m.reviewSuggestionFunc != nil {
+		return m.reviewSuggestionFunc(id, approve)
+	}
+	return nil, ErrSuggestionNotFound
 }
 
 func (m *MockDatabase) Login(email, password string) (*LoginResponse, error) {

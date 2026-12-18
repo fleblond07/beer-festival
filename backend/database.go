@@ -36,7 +36,12 @@ func NewDatabase(databaseURL, jwtSecret string) (*Database, error) {
 		return nil, fmt.Errorf("failed to connect to Postgres: %w", err)
 	}
 
-	return &Database{db: db, jwtSecret: []byte(jwtSecret)}, nil
+	database := &Database{db: db, jwtSecret: []byte(jwtSecret)}
+	if err := database.migrate(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return database, nil
 }
 
 func (db *Database) Close() error {
