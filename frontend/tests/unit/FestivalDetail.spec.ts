@@ -146,6 +146,10 @@ describe('FestivalDetail', () => {
       expect.stringMatching(/\/api\/festivals\/8\/breweries$/)
     )
     expect(document.title).toContain('Brest Beer Fest')
+    const catalogCalls = vi
+      .mocked(global.fetch)
+      .mock.calls.filter(([url]) => String(url).endsWith('/festivals'))
+    expect(catalogCalls).toHaveLength(1)
   })
 
   it('clears a previous noindex when the API fails', async () => {

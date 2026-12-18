@@ -98,9 +98,9 @@ describe('useFestivals', () => {
       const futureDate3 = dayjs().add(15, 'days').format('YYYY-MM-DD')
 
       festivals.value = [
-        { ...festivals.value[0], startDate: futureDate1 },
-        { ...festivals.value[1], startDate: futureDate2 },
-        { ...festivals.value[2], startDate: futureDate3 },
+        { ...festivals.value[0], startDate: futureDate1, endDate: futureDate1 },
+        { ...festivals.value[1], startDate: futureDate2, endDate: futureDate2 },
+        { ...festivals.value[2], startDate: futureDate3, endDate: futureDate3 },
       ]
 
       expect(nextFestival.value?.startDate).toBe(futureDate2)
@@ -108,6 +108,25 @@ describe('useFestivals', () => {
   })
 
   describe('sortedFestivals', () => {
+    it('keeps the final day until midnight in Paris, including during summer time', () => {
+      vi.useFakeTimers()
+      try {
+        for (const [time, count] of [
+          ['21:59', 1],
+          ['22:00', 0],
+        ] as const) {
+          vi.setSystemTime(new Date('2026-07-14T' + time + ':00Z'))
+          const { festivals, sortedFestivals } = useFestivals()
+          festivals.value = [
+            { ...mockFestivals[0], startDate: '2026-07-14', endDate: '2026-07-14T00:00:00Z' },
+          ]
+          expect(sortedFestivals.value).toHaveLength(count)
+        }
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('should filter out past festivals', async () => {
       const { festivals, sortedFestivals, fetchFestivals } = useFestivals()
       await fetchFestivals()
