@@ -16,10 +16,11 @@ export const truncateText = (text: string, maxLength: number): string => {
   if (characters.length <= maxLength) {
     return text
   }
-  const cut = characters.slice(0, maxLength - 1).join('')
+  const cut = characters.slice(0, maxLength - 1)
   const lastSpace = cut.lastIndexOf(' ')
-  const trimmed = (lastSpace > 0 ? cut.slice(0, lastSpace) : cut).replace(/[\s,.;:!?-]+$/, '')
-  return `${trimmed}…`
+  if (lastSpace > 0) cut.length = lastSpace
+  while (cut.length && /[\s,.;:!?-]/.test(cut[cut.length - 1])) cut.pop()
+  return `${cut.join('')}…`
 }
 
 export const festivalLocation = (festival: Pick<Festival, 'city' | 'region'>): string => {
