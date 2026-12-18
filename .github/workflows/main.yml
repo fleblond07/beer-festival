@@ -1,23 +1,96 @@
-name: Main Branch Validation & Deploy
+name: Validate and publish images
 
 on:
+  pull_request:
   push:
-    branches:
-      - main
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  code-validation:
+  backend-validation:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/code-validation-backend.yml
+  frontend-validation:
+    if: github.event_name == 'push'
     uses: ./.github/workflows/code-validation-frontend.yml
-  deploy:
-    needs: code-validation
-    uses: ./.github/workflows/deploy.yml
-    secrets:
-      VPS_HOST: ${{secrets.VPS_HOST}}
-      VPS_USER: ${{secrets.VPS_USER}}
-      VPS_SSH_KEY: ${{secrets.VPS_SSH_KEY}}
-      POSTGRES_DB: ${{secrets.POSTGRES_DB}}
-      POSTGRES_USER: ${{secrets.POSTGRES_USER}}
-      POSTGRES_PASSWORD: ${{secrets.POSTGRES_PASSWORD}}
-      JWT_SECRET: ${{secrets.JWT_SECRET}}
-      ADMIN_EMAIL: ${{secrets.ADMIN_EMAIL}}
-      ADMIN_PASSWORD: ${{secrets.ADMIN_PASSWORD}}
+  scraper-validation:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/code-validation-scraper.yml
+
+  check-images:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        component: [backend, frontend, scraper]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: docker build --platform linux/amd64 "${{ matrix.component }}"
+
+  images:
+    if: github.event_name == 'push'
+    needs: [backend-validation, frontend-validation, scraper-validation]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        component: [backend, frontend, scraper]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: ${{ matrix.component }}
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/${{ github.repository }}-${{ matrix.component }}:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=${{ matrix.component }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.component }}
+
+  promote:
+    if: github.event_name == 'push'
+    needs: images
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Promote the validated release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Never publish an older rerun over the current release.
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          [[ "$head" == "$GITHUB_SHA" ]] || exit 0
+          # Backend is the release pointer. Consumers read its revision once
+          # and use the same SHA for every image.
+          for component in frontend scraper backend; do
+            image="ghcr.io/$GITHUB_REPOSITORY-$component"
+            docker buildx imagetools create --tag "$image:latest" "$image:sha-$GITHUB_SHA"
+          done

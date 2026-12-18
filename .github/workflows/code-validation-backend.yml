@@ -7,6 +7,7 @@ on:
     paths:
       - "backend/**"
       - ".github/workflows/code-validation-backend.yml"
+  workflow_call:
 
 jobs:
   backend-validation:
