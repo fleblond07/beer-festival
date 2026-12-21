@@ -149,7 +149,8 @@ func TestApprovingANewSuggestionCreatesTheFestival(t *testing.T) {
 	}
 }
 
-func TestSuggestionAttendance(t *testing.T) {
+func seedAttendance(t *testing.T) *Database {
+	t.Helper()
 	db := testDatabase(t)
 	f, err := db.CreateFestival(&FestivalDB{Name: "Expo", StartDate: "2097-03-19", EndDate: "2097-03-21", City: "Saint-Malo"})
 	if err != nil {
@@ -174,6 +175,11 @@ func TestSuggestionAttendance(t *testing.T) {
 	if err != nil || result.Created != 3 {
 		t.Fatal(result, err)
 	}
+	return db
+}
+
+func TestSuggestionAttendance(t *testing.T) {
+	db := seedAttendance(t)
 	rows, err := db.GetSuggestions(StatusPending)
 	if err != nil || len(rows) != 3 {
 		t.Fatal(rows, err)

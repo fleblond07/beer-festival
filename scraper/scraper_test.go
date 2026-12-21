@@ -174,7 +174,7 @@ func TestCodexArgsRestrictToolsAndSettings(t *testing.T) {
 			t.Errorf("missing %q in %v", want, args)
 		}
 	}
-	if i := slices.Index(args, "--ignore-user-config"); i < 0 {
+	if !slices.Contains(args, "--ignore-user-config") {
 		t.Error("settings must not be loaded")
 	}
 }
