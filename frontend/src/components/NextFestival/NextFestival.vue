@@ -37,7 +37,9 @@
             </div>
 
             <h3 class="text-3xl md:text-4xl font-bold mb-4" data-testid="festival-name">
-              {{ festival.name }}
+              <router-link :to="festivalPath(festival)" data-testid="festival-link" @click.stop>
+                {{ festival.name }}
+              </router-link>
             </h3>
 
             <div class="flex items-center mb-3" data-testid="festival-location">
@@ -152,6 +154,7 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import type { Festival } from '@/types'
 import { formatDateRange, getDaysUntilText } from '@/services/dateUtils'
+import { festivalPath } from '@/services/festivalSeo'
 
 interface Props {
   festival: Festival | null
@@ -173,7 +176,7 @@ const countdownText = computed(() => {
 
 const navigateToDetail = () => {
   if (props.festival) {
-    router.push(`/festival/${props.festival.id}`)
+    router.push(festivalPath(props.festival))
   }
 }
 </script>

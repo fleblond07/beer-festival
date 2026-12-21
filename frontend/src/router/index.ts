@@ -6,6 +6,7 @@ import Login from '@/views/Login.vue'
 import Admin from '@/views/Admin.vue'
 import FestivalDetail from '@/views/FestivalDetail.vue'
 import Brasseries from '@/views/Brasseries.vue'
+import NotFound from '@/views/NotFound.vue'
 
 const routes: RouteRecordRaw[] = [
   {
@@ -33,6 +34,11 @@ const routes: RouteRecordRaw[] = [
     name: 'Admin',
     component: Admin,
     meta: { requiresAuth: true },
+  },
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'NotFound',
+    component: NotFound,
   },
 ]
 

@@ -16,7 +16,9 @@
     <div class="p-6">
       <div class="flex justify-between items-start mb-2">
         <h3 class="text-xl font-bold text-white" data-testid="festival-name">
-          {{ festival.name }}
+          <router-link :to="detailPath" data-testid="festival-link" @click.stop>
+            {{ festival.name }}
+          </router-link>
         </h3>
         <span
           v-if="showStatus"
@@ -110,7 +112,8 @@
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import type { Festival } from '@/types'
-import { formatDateRange, getDaysUntilText, isUpcoming } from '@/services/dateUtils'
+import { formatDateRange, getFestivalStatusText, isFinished } from '@/services/dateUtils'
+import { festivalPath } from '@/services/festivalSeo'
 
 interface Props {
   festival: Festival
@@ -127,17 +130,21 @@ const formattedDateRange = computed(() =>
   formatDateRange(props.festival.startDate, props.festival.endDate)
 )
 
-const statusText = computed(() => getDaysUntilText(props.festival.startDate))
+const statusText = computed(() =>
+  getFestivalStatusText(props.festival.startDate, props.festival.endDate)
+)
 
 const statusClass = computed(() => {
-  if (isUpcoming(props.festival.startDate)) {
-    return 'bg-accent-cyan/20 text-gray-200'
+  if (isFinished(props.festival.endDate)) {
+    return 'bg-gray-700 text-gray-200'
   }
-  return 'bg-gray-700 text-gray-200'
+  return 'bg-accent-cyan/20 text-gray-200'
 })
 
+const detailPath = computed(() => festivalPath(props.festival))
+
 const navigateToDetail = () => {
-  router.push(`/festival/${props.festival.id}`)
+  router.push(detailPath.value)
 }
 </script>
 

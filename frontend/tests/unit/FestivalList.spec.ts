@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { config, mount, RouterLinkStub } from '@vue/test-utils'
 import FestivalList from '@/components/FestivalList/FestivalList.vue'
 import FestivalCard from '@/components/FestivalCard/FestivalCard.vue'
 import type { Festival } from '@/types'
@@ -8,6 +8,7 @@ import dayjs from 'dayjs'
 const createMockFestival = (id: string, overrides?: Partial<Festival>): Festival => ({
   id,
   name: `Test Festival ${id}`,
+  slug: `test-festival-${id}`,
   description: 'A great beer festival',
   startDate: dayjs().add(10, 'days').format('YYYY-MM-DD'),
   endDate: dayjs().add(12, 'days').format('YYYY-MM-DD'),
@@ -22,6 +23,8 @@ const createMockFestival = (id: string, overrides?: Partial<Festival>): Festival
   breweryCount: 50,
   ...overrides,
 })
+
+config.global.stubs = { RouterLink: RouterLinkStub }
 
 describe('FestivalList', () => {
   describe('rendering', () => {
