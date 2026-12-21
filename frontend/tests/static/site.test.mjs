@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
+import { JSDOM } from 'jsdom'
 import { createSite } from '../../server.mjs'
 
 async function listen(t, server) {
@@ -66,7 +67,11 @@ test('published Vue pages, redirects and recovery use one consistent snapshot', 
   assert.equal((await get('/admin')).headers.get('x-robots-tag'), 'noindex')
   assert.match(await (await get('/sitemap.xml')).text(), /festival\/1-biere/)
   assert.match(await (await get('/robots.txt')).text(), /sitemap.xml/)
-  assert.match(await (await get('/brasseries')).text(), /La brasserie/)
+  const breweries = await (await get('/brasseries')).text()
+  assert.match(breweries, /La brasserie/)
+  const menu = JSDOM.fragment(breweries).querySelector('header nav')
+  assert.equal(menu.querySelector('a[href="/"]')?.textContent.trim(), 'Festivals')
+  assert.equal(menu.querySelector('a[aria-current="page"]')?.textContent.trim(), 'Brasseries')
   assert.equal(count, requests)
   broken = true
   await assert.rejects(refresh)

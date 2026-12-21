@@ -2,7 +2,7 @@
   <div class="min-h-screen" data-testid="app">
     <header class="bg-gradient-to-r from-accent-cyan to-accent-purple text-white shadow-2xl">
       <div class="max-w-7xl mx-auto px-4 py-6">
-        <div class="flex items-center justify-between">
+        <div class="flex flex-col items-center gap-4 sm:flex-row sm:justify-between">
           <router-link
             to="/"
             class="flex items-center space-x-3 hover:opacity-80 transition-opacity"
@@ -13,17 +13,19 @@
               />
             </svg>
             <div>
-              <h1 class="text-3xl font-bold" data-testid="site-title">Festivals de Bière</h1>
+              <h1 class="text-2xl font-bold sm:text-3xl" data-testid="site-title">
+                Festivals de Bière
+              </h1>
               <p class="text-white/80 text-sm" data-testid="site-tagline">
                 Découvrez les meilleurs festivals de France
               </p>
             </div>
           </router-link>
-          <nav class="flex space-x-6">
-            <router-link
-              to="/brasseries"
-              class="text-white hover:text-accent-cyan transition-colors font-medium"
-            >
+          <nav class="flex gap-6 font-medium underline-offset-4">
+            <router-link to="/" class="hover:underline" exact-active-class="underline">
+              Festivals
+            </router-link>
+            <router-link to="/brasseries" class="hover:underline" exact-active-class="underline">
               Brasseries
             </router-link>
           </nav>
