@@ -33,6 +33,7 @@ type Place struct {
 }
 
 type Proposal struct {
+	Brewery           bool    `json:"brewery,omitempty"`
 	ExistingID        *int64  `json:"existing_id,omitempty"`
 	Name              string  `json:"name"`
 	Description       string  `json:"description"`
@@ -68,7 +69,9 @@ type Stale struct {
 type Report struct {
 	Checked    int         `json:"checked"`
 	Jobs       int         `json:"jobs"`
-	CostUSD    float64     `json:"cost_usd"`
+	Attempts   int         `json:"attempts"`
+	Tokens     int         `json:"tokens"`
+	Attendance []Proposal  `json:"attendance"`
 	New        []Proposal  `json:"new"`
 	Updates    []Proposal  `json:"updates"`
 	Unchanged  []Proposal  `json:"unchanged"`

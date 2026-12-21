@@ -5,30 +5,25 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"sync"
 	"time"
 )
 
 type Pipeline struct {
-	Runner     Runner
-	Geocoder   *Geocoder
-	Limits     Limits
-	BatchSize  int
-	Parallel   int
-	JobTimeout time.Duration
-	RecheckAll bool
+	Runner                       Runner
+	Geocoder                     *Geocoder
+	Limits                       Limits
+	BatchSize                    int
+	MaxCalls, MaxTokens, Retries int
+	Lineups                      bool
+	JobTimeout                   time.Duration
+	RecheckAll                   bool
 }
 
 type job struct {
-	name   string
-	prompt string
-	ids    []int64
-}
-
-type jobResult struct {
-	candidates []Candidate
-	cost       float64
-	err        error
+	name    string
+	prompt  string
+	ids     []int64
+	edition *Existing
 }
 
 func (p *Pipeline) jobs(existing []Existing) ([]job, int) {
@@ -36,7 +31,7 @@ func (p *Pipeline) jobs(existing []Existing) ([]job, int) {
 	horizon := p.Limits.Horizon.Format(dateLayout)
 	var due []Existing
 	for _, e := range existing {
-		if p.RecheckAll || e.EndDate.Before(p.Limits.Today) {
+		if p.RecheckAll || dueForRecheck(e, existing, p.Limits.Today) {
 			due = append(due, e)
 		}
 	}
@@ -49,36 +44,61 @@ func (p *Pipeline) jobs(existing []Existing) ([]job, int) {
 		for k, e := range batch {
 			ids[k] = e.ID
 		}
-		jobs = append(jobs, job{fmt.Sprintf("recheck %d/%d", i/size+1, total), recheckPrompt(today, horizon, batch), ids})
+		jobs = append(jobs, job{name: fmt.Sprintf("recheck %d/%d", i/size+1, total), prompt: recheckPrompt(today, horizon, batch), ids: ids})
 	}
 	for i, regions := range regionGroups {
-		jobs = append(jobs, job{fmt.Sprintf("discover %d/%d", i+1, len(regionGroups)), discoverPrompt(today, horizon, regions, existing), nil})
+		jobs = append(jobs, job{name: fmt.Sprintf("discover %d/%d", i+1, len(regionGroups)), prompt: discoverPrompt(today, horizon, regions, existing)})
+	}
+	if p.Lineups {
+		for i := range existing {
+			e := &existing[i]
+			if !e.EndDate.Before(p.Limits.Today) && e.StartDate.Before(p.Limits.Horizon) {
+				jobs = append(jobs, job{name: fmt.Sprintf("lineup #%d", e.ID), edition: e, prompt: lineupPrompt(*e)})
+			}
+		}
 	}
 	return jobs, len(due)
 }
 
-func (p *Pipeline) runJobs(ctx context.Context, jobs []job) []jobResult {
-	results := make([]jobResult, len(jobs))
-	slots := make(chan struct{}, max(p.Parallel, 1))
-	var wg sync.WaitGroup
-	for i, j := range jobs {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			slots <- struct{}{}
-			defer func() { <-slots }()
-			jobCtx, cancel := context.WithTimeout(ctx, p.JobTimeout)
-			defer cancel()
-			out, err := p.Runner.Run(jobCtx, j.prompt)
-			if err != nil {
-				results[i].err = err
-				return
-			}
-			results[i].candidates, results[i].cost, results[i].err = parseClaude(out)
-		}()
+// Keep jobs sequential so usage from one turn gates the next, including retries.
+func (p *Pipeline) research(ctx context.Context, j job, r *Report) ([]Candidate, error) {
+	var rows []Candidate
+	err := retry(ctx, p.Retries, func() error {
+		if p.MaxCalls > 0 && r.Attempts >= p.MaxCalls || p.MaxTokens > 0 && r.Tokens >= p.MaxTokens {
+			return errBudget
+		}
+		r.Attempts++
+		jobCtx, cancel := context.WithTimeout(ctx, p.JobTimeout)
+		defer cancel()
+		out, err := p.Runner.Run(jobCtx, j.prompt)
+		if err != nil {
+			return err
+		}
+		var tokens int
+		rows, tokens, err = parseCodex(out)
+		r.Tokens += tokens
+		return err
+	})
+	return rows, err
+}
+
+var errBudget = errors.New("Codex usage limit reached")
+
+func retry(ctx context.Context, retries int, do func() error) error {
+	for i := 0; ; i++ {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		err := do()
+		if err == nil || i >= retries || errors.Is(err, errCityNotFound) || errors.Is(err, errBudget) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second << i):
+		}
 	}
-	wg.Wait()
-	return results
 }
 
 func (p *Pipeline) Run(ctx context.Context, existing []Existing) Report {
@@ -86,15 +106,18 @@ func (p *Pipeline) Run(ctx context.Context, existing []Existing) Report {
 	report := Report{Checked: checked, Jobs: len(jobs)}
 	var candidates []Candidate
 	unchecked := map[int64]bool{}
-	for i, result := range p.runJobs(ctx, jobs) {
-		report.CostUSD += result.cost
-		if result.err != nil {
-			report.Errors = append(report.Errors, jobs[i].name+": "+result.err.Error())
-			for _, id := range jobs[i].ids {
+	for _, j := range jobs {
+		rows, err := p.research(ctx, j, &report)
+		if err != nil {
+			report.Errors = append(report.Errors, j.name+": "+err.Error())
+			for _, id := range j.ids {
 				unchecked[id] = true
 			}
+		} else if j.edition != nil {
+			p.lineup(&report, *j.edition, rows)
+		} else {
+			candidates = append(candidates, rows...)
 		}
-		candidates = append(candidates, result.candidates...)
 	}
 	p.classify(ctx, &report, candidates, existing, unchecked)
 	return report
@@ -118,16 +141,22 @@ func dedupeKey(name, city, start string) string {
 	return normalize(name) + "|" + normalize(city) + "|" + start
 }
 
-func (p *Pipeline) problems(ctx context.Context, c Candidate) ([]string, *Place) {
+func (p *Pipeline) problems(ctx context.Context, c Candidate, report *Report) ([]string, *Place) {
 	problems := validate(c, p.Limits)
 	if len(problems) > 0 {
 		return problems, nil
 	}
-	place, err := p.Geocoder.Lookup(ctx, c.City)
+	var place *Place
+	err := retry(ctx, p.Retries, func() error {
+		var lookupErr error
+		place, lookupErr = p.Geocoder.Lookup(ctx, c.City)
+		return lookupErr
+	})
 	switch {
 	case errors.Is(err, errCityNotFound):
 		return []string{"city not found in France"}, nil
 	case err != nil:
+		report.Errors = append(report.Errors, c.City+": "+err.Error())
 		return []string{err.Error()}, nil
 	}
 	return nil, place
@@ -192,7 +221,7 @@ func (k *classifier) collect() {
 
 func (k *classifier) collectStale(existing []Existing, today time.Time, unchecked map[int64]bool) {
 	for _, e := range existing {
-		if _, ok := k.known[e.ID]; ok || !e.EndDate.Before(today) {
+		if _, ok := k.known[e.ID]; ok || !dueForRecheck(e, existing, today) || hasSuccessor(e, k.report.New) {
 			continue
 		}
 		stale := Stale{e.ID, e.Name, e.EndDate.Format(dateLayout)}
@@ -227,13 +256,13 @@ func (p *Pipeline) classify(ctx context.Context, report *Report, candidates []Ca
 	k := &classifier{known: map[int64]Proposal{}, fresh: map[string]Proposal{}, rejected: map[string]bool{}, report: report}
 	for _, raw := range candidates {
 		c := clean(raw)
-		problems, place := p.problems(ctx, c)
+		problems, place := p.problems(ctx, c, report)
 		if len(problems) > 0 {
 			k.reject(c, problems)
 			continue
 		}
 		proposal := newProposal(c, place)
-		if e := findExisting(c, existing); e != nil {
+		if e := edition(c, existing, p.Limits.Today); e != nil {
 			k.addKnown(proposal, e)
 		} else {
 			k.addFresh(proposal)

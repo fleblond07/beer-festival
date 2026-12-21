@@ -11,22 +11,24 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 )
 
 type Config struct {
-	API           string
-	Claude        Claude
-	Geocoder      string
-	BatchSize     int
-	Parallel      int
-	Timeout       time.Duration
-	MinConfidence float64
-	Months        int
-	RecheckAll    bool
-	JSON          bool
-	Today         string
-	Submit        bool
+	API                          string
+	Codex                        Codex
+	Geocoder                     string
+	BatchSize                    int
+	MaxCalls, MaxTokens, Retries int
+	Lineups                      bool
+	Timeout                      time.Duration
+	MinConfidence                float64
+	Months                       int
+	RecheckAll                   bool
+	JSON                         bool
+	Today                        string
+	Submit                       bool
 }
 
 func envOr(name, fallback string) string {
@@ -41,13 +43,15 @@ func parseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs := flag.NewFlagSet("scraper", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.StringVar(&cfg.API, "api", envOr("BEER_API_URL", "https://api.festival-biere.fr"), "festival API base URL")
-	fs.StringVar(&cfg.Claude.Binary, "claude", envOr("CLAUDE_BIN", "claude"), "Claude Code binary")
-	fs.StringVar(&cfg.Claude.Model, "model", envOr("CLAUDE_MODEL", "sonnet"), "Claude model")
-	fs.Float64Var(&cfg.Claude.Budget, "budget", 0, "maximum USD per Claude run, 0 for no limit")
 	fs.StringVar(&cfg.Geocoder, "geocoder", defaultGeocoder, "French geocoder base URL")
-	fs.IntVar(&cfg.BatchSize, "batch", 4, "known festivals per Claude run")
-	fs.IntVar(&cfg.Parallel, "parallel", 3, "Claude runs at the same time")
-	fs.DurationVar(&cfg.Timeout, "timeout", 20*time.Minute, "time limit per Claude run")
+	fs.StringVar(&cfg.Codex.Binary, "codex", envOr("CODEX_BIN", "codex"), "Codex binary")
+	fs.StringVar(&cfg.Codex.Model, "model", envOr("CODEX_MODEL", ""), "Codex model")
+	fs.IntVar(&cfg.MaxCalls, "max-calls", 60, "maximum Codex invocations including retries")
+	fs.IntVar(&cfg.MaxTokens, "max-tokens", 3000000, "stop launching jobs after this many reported input and output tokens")
+	fs.IntVar(&cfg.Retries, "retries", 1, "additional attempts for failed research and lookups")
+	fs.BoolVar(&cfg.Lineups, "lineups", false, "research confirmed breweries for upcoming editions")
+	fs.IntVar(&cfg.BatchSize, "batch", 4, "known festivals per Codex run")
+	fs.DurationVar(&cfg.Timeout, "timeout", 20*time.Minute, "time limit per Codex run")
 	fs.Float64Var(&cfg.MinConfidence, "min-confidence", 0.6, "reject festivals below this confidence")
 	fs.IntVar(&cfg.Months, "months", 15, "how many months ahead to look")
 	fs.BoolVar(&cfg.RecheckAll, "recheck-all", false, "also recheck festivals whose dates are still upcoming")
@@ -57,8 +61,8 @@ func parseFlags(args []string, stderr io.Writer) (Config, error) {
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
 	}
-	if cfg.BatchSize < 1 || cfg.Parallel < 1 || cfg.Months < 1 || cfg.Timeout <= 0 {
-		return cfg, fmt.Errorf("batch, parallel, months and timeout must be positive")
+	if cfg.BatchSize < 1 || cfg.MaxCalls < 1 || cfg.MaxTokens < 1 || cfg.Retries < 0 || cfg.Retries > 5 || !(cfg.MinConfidence >= 0 && cfg.MinConfidence <= 1) || cfg.Months < 1 || cfg.Timeout <= 0 {
+		return cfg, fmt.Errorf("positive limits, 0–5 retries and confidence between 0 and 1 required")
 	}
 	return cfg, nil
 }
@@ -95,7 +99,7 @@ func fetchExisting(ctx context.Context, client *http.Client, base string) ([]Exi
 	return festivals, nil
 }
 
-func run(ctx context.Context, args []string, stdout, stderr io.Writer, runner func(Claude) Runner) int {
+func run(ctx context.Context, args []string, stdout, stderr io.Writer, runner func(Codex) Runner) int {
 	cfg, err := parseFlags(args, stderr)
 	if errors.Is(err, flag.ErrHelp) {
 		return 0
@@ -115,24 +119,31 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, runner fu
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
+	research := runner(cfg.Codex)
+	if cli, ok := research.(Codex); ok {
+		if err := cli.checkLogin(ctx); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+	}
 	pipeline := Pipeline{
-		Runner:     runner(cfg.Claude),
-		Geocoder:   &Geocoder{Client: client, BaseURL: cfg.Geocoder, MinScore: 0.5},
-		Limits:     Limits{Today: day, Horizon: day.AddDate(0, cfg.Months, 0), MinConfidence: cfg.MinConfidence},
-		BatchSize:  cfg.BatchSize,
-		Parallel:   cfg.Parallel,
+		Runner:    research,
+		Geocoder:  &Geocoder{Client: client, BaseURL: cfg.Geocoder, MinScore: 0.5},
+		Limits:    Limits{Today: day, Horizon: day.AddDate(0, cfg.Months, 0), MinConfidence: cfg.MinConfidence},
+		BatchSize: cfg.BatchSize,
+		MaxCalls:  cfg.MaxCalls, MaxTokens: cfg.MaxTokens, Retries: cfg.Retries, Lineups: cfg.Lineups,
 		JobTimeout: cfg.Timeout,
 		RecheckAll: cfg.RecheckAll,
 	}
 	report := pipeline.Run(ctx, existing)
-	submitFailed := false
+
 	if cfg.Submit {
 		proposals := append(append([]Proposal{}, report.New...), report.Updates...)
+		proposals = append(proposals, report.Attendance...)
 		submitted, err := submit(ctx, client, cfg.API, os.Getenv("SCRAPER_TOKEN"), proposals)
 		report.Submitted = &submitted
 		if err != nil {
 			report.Errors = append(report.Errors, err.Error())
-			submitFailed = true
 		}
 	}
 	if cfg.JSON {
@@ -143,14 +154,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, runner fu
 	} else {
 		printReport(stdout, report)
 	}
-	if submitFailed || len(report.Errors) >= report.Jobs {
+	if len(report.Errors) > 0 {
 		return 1
 	}
 	return 0
 }
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr, func(c Claude) Runner { return c }))
+	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr, func(c Codex) Runner { return c }))
 }

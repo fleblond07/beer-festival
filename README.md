@@ -103,22 +103,39 @@ beer-festival/
 ├── db/                # Postgres initialization SQL
 ├── frontend/          # Vue.js frontend application
 ├── backend/           # Go backend API
-├── scraper/           # Festival scraper bot (Claude Code + French geocoder)
+├── scraper/           # Festival scraper bot (Codex CLI + French geocoder)
 ├── scripts/           # Data transfer utilities
 └── Makefile           # Build and development commands
 ```
 
 ## Festival scraper
 
-`scraper/` finds upcoming editions of known festivals and new festivals in France. It reads the festivals from the API, asks Claude Code (headless, web search and fetch only) for dates that are written on a page it fetched, checks them, geocodes the city with the French government geocoder (`data.geopf.fr`), matches them against known festivals and prints a report. With `-submit` it sends new festivals and new dates to the review queue at `/admin`, using `SCRAPER_TOKEN`; nothing is published until you approve it there. Rejected suggestions are remembered and never come back.
+Install the Codex CLI (the image pins 0.179.0) and sign in with ChatGPT using
+`codex login`. The scraper checks the login and runs read-only web searches
+without shell tools. It reads the public calendar and checks dates, sources
+and confidence, then geocodes French festival cities via data.geopf.fr.
 
-```bash
-make scraper                       # against https://api.festival-biere.fr
-cd scraper && go run . -json       # machine-readable report
-cd scraper && go run . -recheck-all -model opus
+```sh
+cd scraper
+go run . -json                    # dry run
+go run . -lineups -submit         # requires SCRAPER_TOKEN
+go run . -help
 ```
 
-It needs the `claude` CLI logged in, or `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`. Options: `-api` (`BEER_API_URL`), `-model` (`CLAUDE_MODEL`, default `sonnet`), `-batch`, `-parallel`, `-timeout`, `-min-confidence`, `-months`, `-budget`, `-recheck-all`. By default only festivals whose last edition is over are rechecked.
+By default, the scraper rechecks the latest expired edition of each series
+and searches for new festivals. A new year gets a separate listing so the old
+lineup stays intact. Only upcoming editions can receive same-year corrections.
+Use `-lineups` to research breweries for editions already on the calendar.
+Check the cited source and edition at `/admin` before approval. Approval links
+a matching brewery by normalized name or creates one. Ambiguous names and
+conflicting towns are skipped. Rejected proposals stay rejected.
+
+Calls run sequentially. The default limits are 60 attempts including retries
+(`-max-calls`), one retry per job (`-retries`) and 3 million reported input
+plus output tokens (`-max-tokens`). Usage is checked between turns. An active
+turn can exceed the threshold and failed turns may lack usage data. This
+does not impose a monetary cap. Partial failures produce a nonzero exit
+even when valid suggestions have been queued.
 
 ## Backend API
 

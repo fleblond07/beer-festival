@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -49,59 +50,54 @@ func sameCity(a, b string) bool {
 	return na != "" && na == nb
 }
 
-func byID(c Candidate, existing []Existing) *Existing {
-	if c.ExistingID == nil {
-		return nil
-	}
+// A recheck ID can refer to an older year. Prefer the actual dated listing.
+func edition(c Candidate, existing []Existing, today time.Time) *Existing {
+	start, _ := time.Parse(dateLayout, c.StartDate)
+	end, _ := time.Parse(dateLayout, c.EndDate)
+	var correction *Existing
+	matches := 0
 	for i := range existing {
 		e := &existing[i]
-		if e.ID == *c.ExistingID && (normalize(e.Name) == normalize(c.Name) || sameCity(e.City, c.City)) {
+		if !sameSeries(*e, c.Name, c.City, c.Website) {
+			continue
+		}
+		if e.StartDate.Equal(start) && e.EndDate.Equal(end) {
 			return e
 		}
+		if !e.EndDate.Before(today) && start.Year() == e.StartDate.Year() && sameCity(e.City, c.City) && normalize(c.Name) == normalize(e.Name) {
+			correction = e
+			matches++
+		}
+	}
+	if matches == 1 {
+		return correction
 	}
 	return nil
 }
 
-func byName(c Candidate, existing []Existing) *Existing {
-	name := normalize(c.Name)
-	if name == "" {
-		return nil
-	}
-	var matches []*Existing
-	for i := range existing {
-		if normalize(existing[i].Name) == name {
-			matches = append(matches, &existing[i])
-		}
-	}
-	for _, e := range matches {
-		if sameCity(e.City, c.City) {
-			return e
-		}
-	}
-	if len(matches) == 1 {
-		return matches[0]
-	}
-	return nil
+func sameSeries(e Existing, name, city, site string) bool {
+	named := normalize(e.Name) == normalize(name)
+	linked := canonicalURL(site) != "" && canonicalURL(e.Website) == canonicalURL(site)
+	return (named || linked) && (sameCity(e.City, city) || named && linked)
 }
 
-func byWebsite(c Candidate, existing []Existing) *Existing {
-	site := canonicalURL(c.Website)
-	if site == "" {
-		return nil
+func dueForRecheck(e Existing, list []Existing, today time.Time) bool {
+	if !e.EndDate.Before(today) {
+		return false
 	}
-	for i := range existing {
-		if canonicalURL(existing[i].Website) == site && sameCity(existing[i].City, c.City) {
-			return &existing[i]
+	for _, next := range list {
+		if next.StartDate.After(e.StartDate) && sameSeries(e, next.Name, next.City, next.Website) {
+			return false
 		}
 	}
-	return nil
+	return true
 }
 
-func findExisting(c Candidate, existing []Existing) *Existing {
-	for _, find := range []func(Candidate, []Existing) *Existing{byID, byName, byWebsite} {
-		if e := find(c, existing); e != nil {
-			return e
+func hasSuccessor(e Existing, list []Proposal) bool {
+	for _, next := range list {
+		if sameSeries(e, next.Name, next.City, next.Website) {
+			return true
 		}
 	}
-	return nil
+	return false
 }

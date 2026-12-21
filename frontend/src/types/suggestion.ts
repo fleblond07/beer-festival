@@ -8,6 +8,7 @@ export interface SuggestionFestival {
 }
 
 export interface Suggestion {
+  brewery?: boolean
   id: number
   festival_id: number | null
   name: string
