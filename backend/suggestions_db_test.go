@@ -17,7 +17,7 @@ func testDatabase(t *testing.T) *Database {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	if _, err := db.db.Exec(`TRUNCATE festival_suggestions, festivals_breweries, festivals RESTART IDENTITY CASCADE`); err != nil {
+	if _, err := db.db.Exec(`TRUNCATE breweries, festival_suggestions, festivals_breweries, festivals RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.migrate(); err != nil {
@@ -51,7 +51,7 @@ func pendingByKind(t *testing.T, db *Database) (newOne, update, other Suggestion
 		switch {
 		case s.FestivalID == nil:
 			newOne = s
-		case s.StartDate == "2027-09-11":
+		case s.StartDate == "2097-09-11":
 			update = s
 		default:
 			other = s
@@ -62,20 +62,20 @@ func pendingByKind(t *testing.T, db *Database) (newOne, update, other Suggestion
 
 func seedSuggestions(t *testing.T) seeded {
 	db := testDatabase(t)
-	festival, err := db.CreateFestival(&FestivalDB{Name: "Chalon Festi Bière", StartDate: "2025-09-08", EndDate: "2025-09-09", City: "Chalon-sur-Saône", Website: "https://chalon"})
+	festival, err := db.CreateFestival(&FestivalDB{Name: "Chalon Festi Bière", StartDate: "2097-09-08", EndDate: "2097-09-09", City: "Chalon-sur-Saône", Website: "https://chalon"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := festival.ID
 	missing := int64(9999)
 	result, err := db.CreateSuggestions([]SuggestionInput{
-		input(nil, "Brest Bière Fest", "2027-05-08", "2027-05-09"),
-		input(nil, "BREST BIÈRE FEST", "2027-05-08", "2027-05-09"),
-		input(&id, "Chalon Festi Bière 2027", "2027-09-11", "2027-09-12"),
-		input(&id, "Chalon Festi Bière", "2027-09-11", "2027-09-12"),
-		input(&id, "Chalon Festi Bière", "2027-09-18", "2027-09-19"),
-		input(&id, "Chalon unchanged", "2025-09-08", "2025-09-09"),
-		input(&missing, "Ghost", "2027-01-01", "2027-01-02"),
+		input(nil, "Brest Bière Fest", "2097-05-08", "2097-05-09"),
+		input(nil, "BREST BIÈRE FEST", "2097-05-08", "2097-05-09"),
+		input(&id, "Chalon Festi Bière 2027", "2097-09-11", "2097-09-12"),
+		input(&id, "Chalon Festi Bière", "2097-09-11", "2097-09-12"),
+		input(&id, "Chalon Festi Bière", "2097-09-18", "2097-09-19"),
+		input(&id, "Chalon unchanged", "2097-09-08", "2097-09-09"),
+		input(&missing, "Ghost", "2097-01-01", "2097-01-02"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func TestPendingSuggestionsCarryTheCurrentFestival(t *testing.T) {
 	if newOne.Current != nil {
 		t.Fatal("new festival suggestions have no current festival")
 	}
-	if update.Current == nil || update.Current.StartDate != "2025-09-08" || update.Current.Name != "Chalon Festi Bière" {
+	if update.Current == nil || update.Current.StartDate != "2097-09-08" || update.Current.Name != "Chalon Festi Bière" {
 		t.Fatalf("update must carry the current festival: %+v", update.Current)
 	}
 }
@@ -109,7 +109,7 @@ func TestApprovingAnUpdateSetsDatesAndClosesOtherPending(t *testing.T) {
 		t.Fatalf("expected one festival, got %+v", festivals)
 	}
 	f := festivals[0]
-	if f.StartDate.Format(DefaultTimeFormat) != "2027-09-11" || f.Region != "Bretagne" || f.Website != "https://chalon" || f.Image != "https://img/x.jpg" {
+	if f.StartDate.Format(DefaultTimeFormat) != "2097-09-11" || f.Region != "Bretagne" || f.Website != "https://chalon" || f.Image != "https://img/x.jpg" {
 		t.Fatalf("update must set dates and fill only blank fields: %+v", f)
 	}
 	if _, err := seed.db.ReviewSuggestion(seed.otherID, true); !errors.Is(err, ErrSuggestionReviewed) {
@@ -128,7 +128,7 @@ func TestRejectedSuggestionsNeverComeBack(t *testing.T) {
 	if _, err := seed.db.ReviewSuggestion(seed.newID, false); err != nil {
 		t.Fatal(err)
 	}
-	again, err := seed.db.CreateSuggestions([]SuggestionInput{input(nil, "Brest Bière Fest", "2027-05-08", "2027-05-09")})
+	again, err := seed.db.CreateSuggestions([]SuggestionInput{input(nil, "Brest Bière Fest", "2097-05-08", "2097-05-09")})
 	if err != nil || again.Created != 0 {
 		t.Fatalf("a rejected suggestion must not come back: %v %+v", err, again)
 	}
@@ -144,7 +144,61 @@ func TestApprovingANewSuggestionCreatesTheFestival(t *testing.T) {
 		t.Fatal(err)
 	}
 	festivals, _ := seed.db.GetFestivals()
-	if len(festivals) != 2 || festivals[1].Name != "Brest Bière Fest" || festivals[1].Location.Latitude != 48.4 {
+	if len(festivals) != 2 || festivals[0].Name != "Brest Bière Fest" || festivals[0].Location.Latitude != 48.4 {
 		t.Fatalf("approving a new suggestion must create the festival: %+v", festivals)
+	}
+}
+
+func TestSuggestionAttendance(t *testing.T) {
+	db := testDatabase(t)
+	f, err := db.CreateFestival(&FestivalDB{Name: "Expo", StartDate: "2097-03-19", EndDate: "2097-03-21", City: "Saint-Malo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.db.Exec("INSERT INTO breweries(name,city) VALUES ('Brasserie Écume','Brest')")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := input(&f.ID, "Ecume", "2097-03-19", "2097-03-21")
+	a.Brewery = true
+	a.Latitude, a.Longitude = 0, 0
+	if err := validateSuggestion(&a); err != nil {
+		t.Fatal(err)
+	}
+	b := a
+	b.Name = "Mousse"
+	c := a
+	c.Name = "Stale"
+	batch := []SuggestionInput{a, a, b, c, input(&f.ID, "Expo", "2098-03-19", "2098-03-21")}
+	result, err := db.CreateSuggestions(batch)
+	if err != nil || result.Created != 3 {
+		t.Fatal(result, err)
+	}
+	rows, err := db.GetSuggestions(StatusPending)
+	if err != nil || len(rows) != 3 {
+		t.Fatal(rows, err)
+	}
+	var stale int64
+	for _, s := range rows {
+		if !s.Brewery {
+			t.Fatal(s)
+		}
+		if s.Name == "Stale" {
+			stale = s.ID
+			continue
+		}
+		if _, err := db.ReviewSuggestion(s.ID, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var links, count int
+	if err := db.db.QueryRow("SELECT count(*),(SELECT count(*) FROM breweries) FROM festivals_breweries").Scan(&links, &count); err != nil || links != 2 || count != 2 {
+		t.Fatal(links, count, err)
+	}
+	if _, err = db.db.Exec("UPDATE festivals SET end_date='2097-03-22'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ReviewSuggestion(stale, true); !errors.Is(err, errSuggestionConflict) {
+		t.Fatal(err)
 	}
 }

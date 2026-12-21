@@ -40,7 +40,7 @@ func printStale(w io.Writer, title string, list []Stale, line func(Stale) string
 }
 
 func printReport(w io.Writer, r Report) {
-	fmt.Fprintf(w, "Rechecked %d known festivals, %d Claude runs, estimated usage $%.2f\n", r.Checked, r.Jobs, r.CostUSD)
+	fmt.Fprintf(w, "Rechecked %d known festivals, %d Codex attempts, %d tokens\n", r.Checked, r.Attempts, r.Tokens)
 	printProposals(w, "NEW", r.New, true, func(p Proposal) string {
 		return fmt.Sprintf("  %s  %s, %s  %.0f%%\n      %s", dates(p.StartDate, p.EndDate), p.Name, place(p), p.Confidence*100, p.SourceURL)
 	})
@@ -54,8 +54,11 @@ func printReport(w io.Writer, r Report) {
 	printStale(w, "NO NEXT EDITION FOUND", r.StillStale, func(s Stale) string {
 		return fmt.Sprintf("  #%d %s, last ended %s", s.ID, s.Name, s.EndDate)
 	})
-	printStale(w, "NOT CHECKED, CLAUDE RUN FAILED", r.Unchecked, func(s Stale) string {
+	printStale(w, "NOT CHECKED, CODEX RUN FAILED", r.Unchecked, func(s Stale) string {
 		return fmt.Sprintf("  #%d %s", s.ID, s.Name)
+	})
+	printProposals(w, "BREWERY ATTENDANCE", r.Attendance, false, func(p Proposal) string {
+		return fmt.Sprintf("  #%d %s: %s (%s) %s", *p.ExistingID, p.PreviousName, p.Name, p.City, p.SourceURL)
 	})
 	printRejected(w, r.Rejected)
 	if r.Submitted != nil {

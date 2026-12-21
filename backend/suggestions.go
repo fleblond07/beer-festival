@@ -54,14 +54,17 @@ CREATE TABLE IF NOT EXISTS festival_suggestions (
     created_at timestamptz NOT NULL DEFAULT now(),
     reviewed_at timestamptz
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_festival_suggestions_update
-    ON festival_suggestions (festival_id, start_date, end_date) WHERE festival_id IS NOT NULL;
+ALTER TABLE festival_suggestions ADD COLUMN IF NOT EXISTS brewery_key text NOT NULL DEFAULT '';
+DROP INDEX IF EXISTS idx_festival_suggestions_update;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_festival_suggestions_edition
+    ON festival_suggestions (festival_id, start_date, end_date, brewery_key) WHERE festival_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_festival_suggestions_new
     ON festival_suggestions (lower(name), lower(city), start_date, end_date) WHERE festival_id IS NULL;
 CREATE INDEX IF NOT EXISTS idx_festival_suggestions_status ON festival_suggestions (status, created_at);
 `
 
 type SuggestionInput struct {
+	Brewery     bool    `json:"brewery,omitempty"`
 	FestivalID  *int64  `json:"festival_id"`
 	Name        string  `json:"name"`
 	Description string  `json:"description"`
@@ -109,19 +112,22 @@ func (db *Database) CreateSuggestions(suggestions []SuggestionInput) (*Suggestio
 	defer tx.Rollback()
 	result := &SuggestionBatchResult{}
 	for _, s := range suggestions {
+		ok, err := eligible(tx, s)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			result.Skipped++
+			continue
+		}
 		res, err := tx.Exec(`
 			INSERT INTO festival_suggestions (
 				festival_id, name, description, start_date, end_date, city, region,
-				latitude, longitude, image, website, source_url, confidence
-			)
-			SELECT $1::bigint, $2, $3, $4::date, $5::date, $6, $7, $8, $9, $10, $11, $12, $13
-			WHERE $1::bigint IS NULL OR EXISTS (
-				SELECT 1 FROM festivals f
-				WHERE f.id = $1::bigint AND (f.start_date <> $4::date OR f.end_date <> $5::date)
-			)
-			ON CONFLICT DO NOTHING
+				latitude, longitude, image, website, source_url, confidence, brewery_key
+ ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+ ON CONFLICT DO NOTHING
 		`, s.FestivalID, s.Name, s.Description, s.StartDate, s.EndDate, s.City, s.Region,
-			s.Latitude, s.Longitude, s.Image, s.Website, s.SourceURL, s.Confidence)
+			s.Latitude, s.Longitude, s.Image, s.Website, s.SourceURL, s.Confidence, breweryKey(s))
 		if err != nil {
 			return nil, fmt.Errorf("failed to create suggestion: %w", err)
 		}
@@ -141,7 +147,7 @@ func (db *Database) GetSuggestions(status string) ([]Suggestion, error) {
 	rows, err := db.db.Query(`
 		SELECT
 			s.id, s.festival_id, s.name, s.description, s.start_date, s.end_date, s.city, s.region,
-			s.latitude, s.longitude, s.image, s.website, s.source_url, s.confidence, s.status, s.created_at,
+			s.latitude, s.longitude, s.image, s.website, s.source_url, s.confidence, s.status, s.created_at,s.brewery_key<>'',
 			f.id, COALESCE(f.name, ''), COALESCE(f.description, ''), f.start_date, f.end_date,
 			COALESCE(f.city, ''), COALESCE(f.region, ''), COALESCE(f.latitude, 0), COALESCE(f.longitude, 0),
 			COALESCE(f.image, ''), COALESCE(f.website, '')
@@ -166,7 +172,7 @@ func (db *Database) GetSuggestions(status string) ([]Suggestion, error) {
 		var currentStart, currentEnd sql.NullTime
 		if err := rows.Scan(
 			&s.ID, &festivalID, &s.Name, &s.Description, &start, &end, &s.City, &s.Region,
-			&s.Latitude, &s.Longitude, &s.Image, &s.Website, &s.SourceURL, &s.Confidence, &s.Status, &s.CreatedAt,
+			&s.Latitude, &s.Longitude, &s.Image, &s.Website, &s.SourceURL, &s.Confidence, &s.Status, &s.CreatedAt, &s.Brewery,
 			&currentID, &current.Name, &current.Description, &currentStart, &currentEnd,
 			&current.City, &current.Region, &current.Latitude, &current.Longitude, &current.Image, &current.Website,
 		); err != nil {
@@ -198,18 +204,10 @@ func (db *Database) ReviewSuggestion(id int64, approve bool) (*Suggestion, error
 		return nil, fmt.Errorf("failed to start transaction: %w", err)
 	}
 	defer tx.Rollback()
-
-	var lockFestival sql.NullInt64
-	err = tx.QueryRow(`SELECT festival_id FROM festival_suggestions WHERE id = $1`, id).Scan(&lockFestival)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrSuggestionNotFound
-	}
-	if err != nil {
-		return nil, fmt.Errorf("failed to load suggestion: %w", err)
-	}
-	if lockFestival.Valid {
-		if _, err := tx.Exec(`SELECT 1 FROM festivals WHERE id = $1 FOR UPDATE`, lockFestival.Int64); err != nil {
-			return nil, fmt.Errorf("failed to lock festival: %w", err)
+	// Serialize approval checks and inserts across different suggestions.
+	if approve {
+		if _, err := tx.Exec("LOCK TABLE festivals, breweries IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+			return nil, err
 		}
 	}
 
@@ -218,10 +216,10 @@ func (db *Database) ReviewSuggestion(id int64, approve bool) (*Suggestion, error
 	var start, end time.Time
 	err = tx.QueryRow(`
 		SELECT id, festival_id, name, description, start_date, end_date, city, region,
-			latitude, longitude, image, website, source_url, confidence, status, created_at
+			latitude, longitude, image, website, source_url, confidence, status, created_at,brewery_key<>''
 		FROM festival_suggestions WHERE id = $1 FOR UPDATE
 	`, id).Scan(&s.ID, &festivalID, &s.Name, &s.Description, &start, &end, &s.City, &s.Region,
-		&s.Latitude, &s.Longitude, &s.Image, &s.Website, &s.SourceURL, &s.Confidence, &s.Status, &s.CreatedAt)
+		&s.Latitude, &s.Longitude, &s.Image, &s.Website, &s.SourceURL, &s.Confidence, &s.Status, &s.CreatedAt, &s.Brewery)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrSuggestionNotFound
 	}
@@ -241,32 +239,14 @@ func (db *Database) ReviewSuggestion(id int64, approve bool) (*Suggestion, error
 	status := StatusRejected
 	if approve {
 		status = StatusApproved
-		if s.FestivalID == nil {
-			err = tx.QueryRow(`
-				INSERT INTO festivals (name, description, start_date, end_date, city, region, latitude, longitude, image, website)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-				RETURNING id
-			`, s.Name, s.Description, s.StartDate, s.EndDate, s.City, s.Region, s.Latitude, s.Longitude, s.Image, s.Website).Scan(new(int64))
-		} else {
-			_, err = tx.Exec(`
-				UPDATE festivals SET
-					start_date = $2,
-					end_date = $3,
-					region = CASE WHEN region = '' THEN $4 ELSE region END,
-					latitude = CASE WHEN latitude = 0 AND longitude = 0 THEN $5 ELSE latitude END,
-					longitude = CASE WHEN latitude = 0 AND longitude = 0 THEN $6 ELSE longitude END,
-					description = CASE WHEN description = '' THEN $7 ELSE description END,
-					image = CASE WHEN image = '' THEN $8 ELSE image END,
-					website = CASE WHEN website = '' THEN $9 ELSE website END
-				WHERE id = $1
-			`, *s.FestivalID, s.StartDate, s.EndDate, s.Region, s.Latitude, s.Longitude, s.Description, s.Image, s.Website)
-			if err == nil {
-				_, err = tx.Exec(`
-					UPDATE festival_suggestions SET status = 'rejected', reviewed_at = now()
-					WHERE festival_id = $1 AND status = 'pending' AND id <> $2
-				`, *s.FestivalID, s.ID)
-			}
+		ok, checkErr := eligible(tx, s.SuggestionInput)
+		if checkErr != nil {
+			return nil, checkErr
 		}
+		if !ok {
+			return nil, errSuggestionConflict
+		}
+		err = applySuggestion(tx, s)
 		if err != nil {
 			return nil, fmt.Errorf("failed to apply suggestion: %w", err)
 		}
@@ -279,6 +259,39 @@ func (db *Database) ReviewSuggestion(id int64, approve bool) (*Suggestion, error
 	}
 	s.Status = status
 	return &s, nil
+}
+
+func applySuggestion(tx *sql.Tx, s Suggestion) error {
+	var err error
+	if s.Brewery {
+		err = approveAttendance(tx, s.SuggestionInput)
+	} else if s.FestivalID == nil {
+		err = tx.QueryRow(`
+				INSERT INTO festivals (name, description, start_date, end_date, city, region, latitude, longitude, image, website)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+				RETURNING id
+			`, s.Name, s.Description, s.StartDate, s.EndDate, s.City, s.Region, s.Latitude, s.Longitude, s.Image, s.Website).Scan(new(int64))
+	} else {
+		_, err = tx.Exec(`
+				UPDATE festivals SET
+					start_date = $2,
+					end_date = $3,
+					region = CASE WHEN region = '' THEN $4 ELSE region END,
+					latitude = CASE WHEN latitude = 0 AND longitude = 0 THEN $5 ELSE latitude END,
+					longitude = CASE WHEN latitude = 0 AND longitude = 0 THEN $6 ELSE longitude END,
+					description = CASE WHEN description = '' THEN $7 ELSE description END,
+					image = CASE WHEN image = '' THEN $8 ELSE image END,
+					website = CASE WHEN website = '' THEN $9 ELSE website END
+				WHERE id = $1
+			`, *s.FestivalID, s.StartDate, s.EndDate, s.Region, s.Latitude, s.Longitude, s.Description, s.Image, s.Website)
+		if err == nil {
+			_, err = tx.Exec(`
+					UPDATE festival_suggestions SET status = 'rejected', reviewed_at = now()
+					WHERE festival_id = $1 AND brewery_key='' AND status = 'pending' AND id <> $2
+				`, *s.FestivalID, s.ID)
+		}
+	}
+	return err
 }
 
 func webURL(raw string) bool {
@@ -347,6 +360,12 @@ func within(value, low, high float64) bool {
 func validateNumbers(s *SuggestionInput) error {
 	if !within(s.Confidence, 0, 1) {
 		return errors.New("confidence must be between 0 and 1")
+	}
+	if s.Brewery {
+		if s.FestivalID == nil || *s.FestivalID <= 0 || breweryKey(*s) == "" {
+			return errors.New("attendance requires brewery and festival_id")
+		}
+		return nil
 	}
 	if !within(s.Latitude, 41, 51.5) || !within(s.Longitude, -5.5, 10) {
 		return errors.New("coordinates must be in metropolitan France")
@@ -507,6 +526,8 @@ func makeReviewSuggestionHandler(db DatabaseInterface, allowedOrigins string) ht
 		switch {
 		case errors.Is(err, ErrSuggestionNotFound):
 			http.Error(w, "Suggestion not found", http.StatusNotFound)
+		case errors.Is(err, errSuggestionConflict):
+			http.Error(w, err.Error(), http.StatusConflict)
 		case errors.Is(err, ErrSuggestionReviewed):
 			http.Error(w, "Suggestion already reviewed", http.StatusConflict)
 		case err != nil:

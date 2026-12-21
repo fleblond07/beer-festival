@@ -36,19 +36,28 @@
               "
               data-testid="suggestion-kind"
             >
-              {{ suggestion.festival_id ? 'New dates' : 'New festival' }}
+              {{
+                suggestion.brewery
+                  ? 'Brewery attendance'
+                  : suggestion.festival_id
+                    ? 'New dates'
+                    : 'New festival'
+              }}
             </span>
             <h2 class="text-xl font-semibold text-white mt-2">
               {{ suggestion.current?.name || suggestion.name }}
             </h2>
+            <p v-if="suggestion.brewery" class="text-sm">
+              {{ suggestion.name }} · Approval links the brewery or creates it if missing.
+            </p>
             <p
-              v-if="suggestion.current && suggestion.current.name !== suggestion.name"
+              v-else-if="suggestion.current && suggestion.current.name !== suggestion.name"
               class="text-sm text-gray-400"
             >
               Found as “{{ suggestion.name }}”
             </p>
             <p class="text-gray-300 mt-1" data-testid="suggestion-dates">
-              <template v-if="suggestion.current">
+              <template v-if="suggestion.current && !suggestion.brewery">
                 <span class="line-through text-gray-500">
                   {{ formatDateRange(suggestion.current.start_date, suggestion.current.end_date) }}
                 </span>

@@ -47,18 +47,14 @@ func candidate(overrides func(*Candidate)) Candidate {
 	return c
 }
 
-func claudeOutput(t *testing.T, candidates []Candidate) []byte {
+func codexOutput(t *testing.T, candidates []Candidate) []byte {
 	t.Helper()
-	out, err := json.Marshal(map[string]any{
-		"is_error":          false,
-		"subtype":           "success",
-		"total_cost_usd":    0.5,
-		"structured_output": map[string]any{"festivals": candidates},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
+	data, _ := json.Marshal(map[string]any{"festivals": append([]Candidate{}, candidates...)})
+	var out bytes.Buffer
+	out.WriteString(`{"type":"item.completed","item":{"type":"web_search"}}`)
+	json.NewEncoder(&out).Encode(map[string]any{"type": "item.completed", "item": map[string]string{"type": "agent_message", "text": string(data)}})
+	out.WriteString(`{"type":"turn.completed","usage":{"input_tokens":8,"output_tokens":2}}`)
+	return out.Bytes()
 }
 
 type fakeRunner struct {
@@ -101,7 +97,6 @@ func testPipeline(t *testing.T, runner Runner) Pipeline {
 		Geocoder:   &Geocoder{Client: server.Client(), BaseURL: server.URL, MinScore: 0.5},
 		Limits:     Limits{Today: day("2026-12-04"), Horizon: day("2028-03-04"), MinConfidence: 0.6},
 		BatchSize:  1,
-		Parallel:   2,
 		JobTimeout: time.Minute,
 	}
 }
@@ -122,22 +117,12 @@ func TestNormalizeFoldsAccentsYearsAndEditions(t *testing.T) {
 	}
 }
 
-func TestFindExistingTrustsIDOnlyWithMatchingNameOrCity(t *testing.T) {
-	if e := findExisting(candidate(func(c *Candidate) { c.ExistingID = id(3); c.Name = "Festi Bière"; c.City = "Chalon-sur-Saone" }), known); e == nil || e.ID != 3 {
-		t.Fatal("id with same city should match")
+func TestSeriesMatching(t *testing.T) {
+	if !sameSeries(known[1], "GAMBRINUS FEST 2026", "Béthune", "") || !sameSeries(known[1], "Gambrinus", "Bethune", "http://bethune.fr/gambrinus/") {
+		t.Fatal("same series missed")
 	}
-	if findExisting(candidate(func(c *Candidate) { c.ExistingID = id(3) }), known) != nil {
-		t.Fatal("id pointing at an unrelated festival must not match")
-	}
-	if e := findExisting(candidate(func(c *Candidate) { c.Name = "GAMBRINUS FEST 2026"; c.City = "Béthune" }), known); e == nil || e.ID != 4 {
-		t.Fatal("same name should match")
-	}
-	if e := findExisting(candidate(func(c *Candidate) {
-		c.Name = "Gambrinus"
-		c.City = "Bethune"
-		c.Website = "http://bethune.fr/gambrinus/"
-	}), known); e == nil || e.ID != 4 {
-		t.Fatal("same website and city should match")
+	if sameSeries(known[1], "Different", "Bethune", "") {
+		t.Fatal("city alone is insufficient")
 	}
 }
 
@@ -168,28 +153,28 @@ func TestValidateRejectsUnsafeCandidates(t *testing.T) {
 	}
 }
 
-func TestParseClaude(t *testing.T) {
-	festivals, cost, err := parseClaude(claudeOutput(t, []Candidate{candidate(nil)}))
-	if err != nil || len(festivals) != 1 || cost != 0.5 {
+func TestParseCodex(t *testing.T) {
+	festivals, cost, err := parseCodex(codexOutput(t, []Candidate{candidate(nil)}))
+	if err != nil || len(festivals) != 1 || cost != 10 {
 		t.Fatalf("got %v %v %v", festivals, cost, err)
 	}
-	if _, _, err := parseClaude([]byte(`{"is_error":true,"subtype":"error_max_budget_usd"}`)); err == nil || !strings.Contains(err.Error(), "error_max_budget_usd") {
+	if _, _, err := parseCodex([]byte(`{"type":"turn.failed"}`)); err == nil || !strings.Contains(err.Error(), "turn failed") {
 		t.Fatalf("error result not reported: %v", err)
 	}
-	if _, _, err := parseClaude([]byte(`not json`)); err == nil {
+	if _, _, err := parseCodex([]byte(`not json`)); err == nil {
 		t.Fatal("invalid JSON accepted")
 	}
 }
 
-func TestClaudeArgsRestrictToolsAndSettings(t *testing.T) {
-	args := Claude{Binary: "claude", Model: "sonnet", Budget: 2}.args("prompt")
+func TestCodexArgsRestrictToolsAndSettings(t *testing.T) {
+	args := Codex{Binary: "codex", Model: "test-model"}.args("prompt")
 	joined := strings.Join(args, " ")
-	for _, want := range []string{"--tools WebSearch,WebFetch", "--allowedTools WebSearch,WebFetch", "--strict-mcp-config", "--model sonnet", "--max-budget-usd 2.00", "--output-format json"} {
+	for _, want := range []string{"--search exec", "--sandbox read-only", "--disable shell_tool", "--no-subagents", "--model test-model", "--output-schema"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("missing %q in %v", want, args)
 		}
 	}
-	if i := slices.Index(args, "--setting-sources"); i < 0 || args[i+1] != "" {
+	if i := slices.Index(args, "--ignore-user-config"); i < 0 {
 		t.Error("settings must not be loaded")
 	}
 }
@@ -220,27 +205,24 @@ func classifiedReport(t *testing.T) (Report, *fakeRunner) {
 		recheck := strings.HasPrefix(prompt, recheckPrefix)
 		switch {
 		case recheck && strings.Contains(prompt, "id=3 |"):
-			return claudeOutput(t, []Candidate{chalon("2027-09-11", "2027-09-12"), chalon("2028-01-08", "2028-01-09")}), nil
+			return codexOutput(t, []Candidate{chalon("2027-09-11", "2027-09-12"), chalon("2028-01-08", "2028-01-09")}), nil
 		case recheck && strings.Contains(prompt, "id=4 |"):
-			return nil, errors.New("claude failed: rate limited")
+			return nil, errors.New("codex failed: rate limited")
 		default:
-			return claudeOutput(t, discoveryCandidates()), nil
+			return codexOutput(t, discoveryCandidates()), nil
 		}
 	}}
 	pipeline := testPipeline(t, runner)
 	return pipeline.Run(context.Background(), known), runner
 }
 
-func TestPipelineRechecksPastFestivalsAndKeepsEarliestEdition(t *testing.T) {
+func TestPipelineRechecksPastFestivalsAndPreservesHistory(t *testing.T) {
 	report, runner := classifiedReport(t)
 	if report.Checked != 2 || report.Jobs != 2+len(regionGroups) || len(runner.prompts) != report.Jobs {
 		t.Fatalf("expected the two past festivals rechecked plus discovery, got %+v", report)
 	}
-	if len(report.Updates) != 1 || *report.Updates[0].ExistingID != 3 || report.Updates[0].StartDate != "2027-09-11" {
-		t.Fatalf("updates: %+v", report.Updates)
-	}
-	if u := report.Updates[0]; u.PreviousStartDate != "2025-09-08" || u.Region != "Bourgogne-Franche-Comté" || u.Latitude != 46.78 {
-		t.Fatalf("update details: %+v", u)
+	if len(report.Updates) != 0 {
+		t.Fatal(report.Updates)
 	}
 	if len(report.Unchanged) != 1 || *report.Unchanged[0].ExistingID != 5 {
 		t.Fatalf("unchanged: %+v", report.Unchanged)
@@ -249,7 +231,7 @@ func TestPipelineRechecksPastFestivalsAndKeepsEarliestEdition(t *testing.T) {
 
 func TestPipelineDedupesNewFestivalsPerCity(t *testing.T) {
 	report, _ := classifiedReport(t)
-	if len(report.New) != 2 {
+	if len(report.New) != 4 {
 		t.Fatalf("same name in another city must stay separate: %+v", report.New)
 	}
 	brest, lille := report.New[0], report.New[1]
@@ -269,8 +251,8 @@ func TestPipelineRejectsAndReportsFailedRuns(t *testing.T) {
 	if len(report.StillStale) != 0 || len(report.Unchecked) != 1 || report.Unchecked[0].ID != 4 {
 		t.Fatalf("a failed run must not mark festivals stale: %+v %+v", report.StillStale, report.Unchecked)
 	}
-	if len(report.Errors) != 1 || !strings.Contains(report.Errors[0], "rate limited") || report.CostUSD != 2.5 {
-		t.Fatalf("errors: %v cost %v", report.Errors, report.CostUSD)
+	if len(report.Errors) != 1 || !strings.Contains(report.Errors[0], "rate limited") || report.Tokens != 50 {
+		t.Fatalf("errors: %v cost %v", report.Errors, report.Tokens)
 	}
 }
 
@@ -278,7 +260,7 @@ func TestPrintReport(t *testing.T) {
 	report, _ := classifiedReport(t)
 	var out bytes.Buffer
 	printReport(&out, report)
-	for _, want := range []string{"NEW (2)", "#3 Chalon Festi Bière: 2025-09-08 → 2025-09-09 ⇒ 2027-09-11 → 2027-09-12", "NOT CHECKED, CLAUDE RUN FAILED (1)", "REJECTED (1)", "ERRORS (1)"} {
+	for _, want := range []string{"NEW (4)", "Chalon Festi Bière", "NOT CHECKED, CODEX RUN FAILED (1)", "REJECTED (1)", "ERRORS (1)"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("report missing %q:\n%s", want, out.String())
 		}
@@ -286,7 +268,7 @@ func TestPrintReport(t *testing.T) {
 }
 
 func TestPipelineRecheckAllAndPromptContents(t *testing.T) {
-	runner := &fakeRunner{answer: func(string) ([]byte, error) { return claudeOutput(t, nil), nil }}
+	runner := &fakeRunner{answer: func(string) ([]byte, error) { return codexOutput(t, nil), nil }}
 	pipeline := testPipeline(t, runner)
 	pipeline.RecheckAll = true
 	pipeline.BatchSize = 8
@@ -330,10 +312,10 @@ func TestRunEndToEndWithFakeServices(t *testing.T) {
 		json.NewEncoder(w).Encode(known)
 	}))
 	t.Cleanup(api.Close)
-	runner := &fakeRunner{answer: func(string) ([]byte, error) { return claudeOutput(t, []Candidate{candidate(nil)}), nil }}
+	runner := &fakeRunner{answer: func(string) ([]byte, error) { return codexOutput(t, []Candidate{candidate(nil)}), nil }}
 	var stdout, stderr bytes.Buffer
 	code := run(context.Background(), []string{"-api", api.URL, "-geocoder", geocoder.URL, "-today", "2026-12-04", "-json"}, &stdout, &stderr,
-		func(Claude) Runner { return runner })
+		func(Codex) Runner { return runner })
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
@@ -343,15 +325,15 @@ func TestRunEndToEndWithFakeServices(t *testing.T) {
 	}
 	failing := &fakeRunner{answer: func(string) ([]byte, error) { return nil, errors.New("not logged in") }}
 	stdout.Reset()
-	if code := run(context.Background(), []string{"-api", api.URL, "-geocoder", geocoder.URL}, &stdout, &stderr, func(Claude) Runner { return failing }); code != 1 {
+	if code := run(context.Background(), []string{"-api", api.URL, "-geocoder", geocoder.URL, "-retries", "0"}, &stdout, &stderr, func(Codex) Runner { return failing }); code != 1 {
 		t.Fatalf("all runs failing should exit 1, got %d", code)
 	}
-	if code := run(context.Background(), []string{"-batch", "0"}, &stdout, &stderr, func(Claude) Runner { return failing }); code != 2 {
+	if code := run(context.Background(), []string{"-batch", "0"}, &stdout, &stderr, func(Codex) Runner { return failing }); code != 2 {
 		t.Fatalf("bad flags should exit 2, got %d", code)
 	}
 }
 
-func TestRunSubmitsNewAndUpdatedFestivals(t *testing.T) {
+func TestRunSubmitsSeparateEditions(t *testing.T) {
 	geocoder, _ := geocoderServer(t)
 	var posted []map[string]any
 	var auth string
@@ -373,7 +355,7 @@ func TestRunSubmitsNewAndUpdatedFestivals(t *testing.T) {
 	}))
 	t.Cleanup(api.Close)
 	runner := &fakeRunner{answer: func(prompt string) ([]byte, error) {
-		return claudeOutput(t, []Candidate{
+		return codexOutput(t, []Candidate{
 			candidate(nil),
 			candidate(func(c *Candidate) {
 				c.Name, c.City, c.ExistingID = "Chalon Festi Bière", "Chalon-sur-Saône", id(3)
@@ -387,13 +369,13 @@ func TestRunSubmitsNewAndUpdatedFestivals(t *testing.T) {
 	args := []string{"-api", api.URL, "-geocoder", geocoder.URL, "-today", "2026-12-04", "-submit"}
 	var stdout, stderr bytes.Buffer
 	t.Setenv("SCRAPER_TOKEN", "secret-token")
-	if code := run(context.Background(), args, &stdout, &stderr, func(Claude) Runner { return runner }); code != 0 {
+	if code := run(context.Background(), args, &stdout, &stderr, func(Codex) Runner { return runner }); code != 0 {
 		t.Fatalf("exit %d: %s %s", code, stdout.String(), stderr.String())
 	}
 	if auth != "Bearer secret-token" || len(posted) != 2 {
 		t.Fatalf("expected new and updated festivals posted with the token, got %q %v", auth, posted)
 	}
-	if posted[0]["festival_id"] != nil || posted[1]["festival_id"] != float64(3) || posted[1]["region"] != "Bourgogne-Franche-Comté" {
+	if posted[0]["festival_id"] != nil || posted[1]["festival_id"] != nil || posted[1]["region"] != "Bourgogne-Franche-Comté" {
 		t.Fatalf("unexpected payload %v", posted)
 	}
 	if !strings.Contains(stdout.String(), "SUBMITTED: 1 new suggestions, 1 already known") {
@@ -401,7 +383,58 @@ func TestRunSubmitsNewAndUpdatedFestivals(t *testing.T) {
 	}
 	t.Setenv("SCRAPER_TOKEN", "")
 	stdout.Reset()
-	if code := run(context.Background(), args, &stdout, &stderr, func(Claude) Runner { return runner }); code != 1 || !strings.Contains(stdout.String(), "SCRAPER_TOKEN is not set") {
+	if code := run(context.Background(), args, &stdout, &stderr, func(Codex) Runner { return runner }); code != 1 || !strings.Contains(stdout.String(), "SCRAPER_TOKEN is not set") {
 		t.Fatalf("submitting without a token must fail, got %d:\n%s", code, stdout.String())
+	}
+}
+
+func TestEditionAndAttendance(t *testing.T) {
+	old := Existing{ID: 13, Name: "Saint Malo Craft Beer Expo", City: "Saint Malo", StartDate: day("2026-03-20"), EndDate: day("2026-03-22")}
+	current := Existing{ID: 29, Name: "Saint-Malo Craft Beer Expo", City: "Saint-Malo", StartDate: day("2027-03-19"), EndDate: day("2027-03-21")}
+	list := []Existing{old, current}
+	p := testPipeline(t, nil)
+	c := candidate(nil)
+	c.Name, c.City, c.ExistingID, c.StartDate, c.EndDate = current.Name, current.City, id(13), "2027-03-19", "2027-03-21"
+	if e := edition(c, list, p.Limits.Today); e == nil || e.ID != 29 || dueForRecheck(old, list, p.Limits.Today) {
+		t.Fatal(e)
+	}
+	if edition(c, list[:1], p.Limits.Today) != nil {
+		t.Fatal("overwriting history")
+	}
+	c.EndDate = "2027-03-22"
+	if e := edition(c, list, p.Limits.Today); e == nil || e.ID != 29 {
+		t.Fatal(e)
+	}
+	c.EndDate = "2027-03-21"
+	c.Name = "Brasserie Écume"
+	var r Report
+	p.lineup(&r, current, []Candidate{c})
+	c.ExistingID = id(29)
+	p.lineup(&r, current, []Candidate{c, c})
+	if len(r.Errors) != 1 || len(r.Attendance) != 1 || !toSuggestion(r.Attendance[0]).Brewery {
+		t.Fatal(r)
+	}
+}
+
+func TestResearchLimits(t *testing.T) {
+	calls := 0
+	p := testPipeline(t, &fakeRunner{answer: func(string) ([]byte, error) {
+		calls++
+		if calls == 1 {
+			return nil, errors.New("transient")
+		}
+		return codexOutput(t, nil), nil
+	}})
+	p.Retries, p.MaxTokens = 1, 10
+	var r Report
+	if _, err := p.research(context.Background(), job{}, &r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.research(context.Background(), job{}, &r); !errors.Is(err, errBudget) || calls != 2 {
+		t.Fatal(err, calls)
+	}
+	p.MaxTokens, p.MaxCalls = 100, 2
+	if _, err := p.research(context.Background(), job{}, &r); !errors.Is(err, errBudget) || calls != 2 {
+		t.Fatal(err, calls)
 	}
 }

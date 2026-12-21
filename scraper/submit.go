@@ -14,6 +14,7 @@ import (
 const maxSubmitBatch = 200
 
 type suggestion struct {
+	Brewery     bool    `json:"brewery,omitempty"`
 	FestivalID  *int64  `json:"festival_id"`
 	Name        string  `json:"name"`
 	Description string  `json:"description"`
@@ -36,7 +37,7 @@ type Submitted struct {
 
 func toSuggestion(p Proposal) suggestion {
 	return suggestion{
-		FestivalID: p.ExistingID, Name: p.Name, Description: p.Description, StartDate: p.StartDate, EndDate: p.EndDate,
+		Brewery: p.Brewery, FestivalID: p.ExistingID, Name: p.Name, Description: p.Description, StartDate: p.StartDate, EndDate: p.EndDate,
 		City: p.City, Region: p.Region, Latitude: p.Latitude, Longitude: p.Longitude,
 		Image: p.Image, Website: p.Website, SourceURL: p.SourceURL, Confidence: p.Confidence,
 	}
