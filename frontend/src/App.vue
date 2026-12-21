@@ -1,5 +1,5 @@
 <template>
-  <div id="app" class="min-h-screen" data-testid="app">
+  <div class="min-h-screen" data-testid="app">
     <header class="bg-gradient-to-r from-accent-cyan to-accent-purple text-white shadow-2xl">
       <div class="max-w-7xl mx-auto px-4 py-6">
         <div class="flex items-center justify-between">

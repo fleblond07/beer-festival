@@ -64,7 +64,7 @@
           </span>
         </div>
         <a
-          v-if="brewery.website"
+          v-if="safeUrl(brewery.website)"
           :href="brewery.website"
           target="_blank"
           rel="noopener noreferrer"
@@ -80,6 +80,7 @@
 </template>
 
 <script setup lang="ts">
+import { safeUrl } from '@/services/safeUrl'
 // import { useRouter } from 'vue-router'
 import type { Brewery } from '@/types'
 

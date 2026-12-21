@@ -93,7 +93,7 @@
           </span>
         </div>
         <a
-          v-if="festival.website"
+          v-if="safeUrl(festival.website)"
           :href="festival.website"
           target="_blank"
           rel="noopener noreferrer"
@@ -109,6 +109,7 @@
 </template>
 
 <script setup lang="ts">
+import { safeUrl } from '@/services/safeUrl'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import type { Festival } from '@/types'

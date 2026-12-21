@@ -1,3 +1,4 @@
+import { useInitialData } from '@/initialData'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useFestivals } from '@/composables/useFestivals'
@@ -24,7 +25,12 @@ export function useFestivalDetail() {
     fetchBreweriesByFestival,
   } = useBreweries()
 
-  const ready = ref(false)
+  const { festival: initial, breweries: initialBreweries, missing } = useInitialData()
+  if (initial) {
+    festivals.value = [initial]
+    breweries.value = initialBreweries ?? []
+  }
+  const ready = ref(Boolean(initial || missing))
 
   const festival = computed(() => {
     if (festivalId.value === null) return undefined
@@ -39,6 +45,7 @@ export function useFestivalDetail() {
       title: festivalPageTitle(festival.value),
       description: festivalPageDescription(festival.value),
       path: festivalPath(festival.value),
+      festival: festival.value,
     }
   })
 
@@ -60,7 +67,7 @@ export function useFestivalDetail() {
       }
       ready.value = true
     },
-    { immediate: true }
+    { immediate: !initial && !missing }
   )
 
   watch(
